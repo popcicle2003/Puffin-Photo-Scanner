@@ -52,6 +52,7 @@ class ConfigUpdate(BaseModel):
     gemini_api_key: Optional[str] = None
     auto_crop: Optional[bool] = None
     auto_deskew: Optional[bool] = None
+    auto_rotate: Optional[bool] = None
     auto_color: Optional[bool] = None
     auto_describe: Optional[bool] = None
     dpi: Optional[int] = None
@@ -67,6 +68,7 @@ class ConfigUpdate(BaseModel):
 class ItemUpdate(BaseModel):
     auto_crop: Optional[bool] = None
     auto_deskew: Optional[bool] = None
+    auto_rotate: Optional[bool] = None
     auto_color: Optional[bool] = None
     rotation_deg: Optional[int] = None
     box_name: Optional[str] = None
@@ -177,6 +179,8 @@ async def update_config(body: ConfigUpdate) -> dict:
         config.processing.auto_crop = body.auto_crop
     if body.auto_deskew is not None:
         config.processing.auto_deskew = body.auto_deskew
+    if body.auto_rotate is not None:
+        config.processing.auto_rotate = body.auto_rotate
     if body.auto_color is not None:
         config.processing.auto_color = body.auto_color
     if body.auto_describe is not None:
@@ -208,6 +212,7 @@ def _current_defaults() -> EditParams:
     return EditParams(
         auto_crop=config.processing.auto_crop,
         auto_deskew=config.processing.auto_deskew,
+        auto_rotate=config.processing.auto_rotate,
         auto_color=config.processing.auto_color,
         crop_margin_px=config.processing.crop_margin_px,
         dpi=config.processing.dpi,
@@ -362,6 +367,8 @@ async def update_item_params(item_id: str, body: ItemUpdate) -> dict:
         item.params.auto_crop = body.auto_crop
     if body.auto_deskew is not None:
         item.params.auto_deskew = body.auto_deskew
+    if body.auto_rotate is not None:
+        item.params.auto_rotate = body.auto_rotate
     if body.auto_color is not None:
         item.params.auto_color = body.auto_color
     if body.rotation_deg is not None:

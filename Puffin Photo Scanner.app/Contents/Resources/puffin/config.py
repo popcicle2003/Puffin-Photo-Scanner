@@ -16,6 +16,7 @@ CONFIG_PATH = Path(__file__).resolve().parent.parent / "puffin_config.json"
 class ProcessingDefaults:
     auto_crop: bool = True
     auto_deskew: bool = True
+    auto_rotate: bool = True
     auto_color: bool = True
     auto_describe: bool = False
     dpi: int = 300
@@ -86,6 +87,7 @@ def load_config(path: Optional[Path] = None) -> AppConfig:
         processing=ProcessingDefaults(
             auto_crop=bool(proc_raw.get("auto_crop", True)),
             auto_deskew=bool(proc_raw.get("auto_deskew", True)),
+            auto_rotate=bool(proc_raw.get("auto_rotate", True)),
             auto_color=bool(proc_raw.get("auto_color", True)),
             auto_describe=bool(proc_raw.get("auto_describe", False)),
             dpi=int(proc_raw.get("dpi", 300)),

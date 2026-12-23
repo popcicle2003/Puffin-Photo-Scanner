@@ -18,6 +18,7 @@ from PIL import Image
 class EditParams:
     auto_crop: bool = True
     auto_deskew: bool = True
+    auto_rotate: bool = True
     auto_color: bool = True
     rotation_deg: int = 0  # 0, 90, 180, 270 clockwise
     crop_margin_px: int = 6
@@ -220,21 +221,60 @@ def _rotate_clockwise(bgr: np.ndarray, deg: int) -> np.ndarray:
     return bgr
 
 
+def _auto_orient_90(bgr: np.ndarray) -> np.ndarray:
+    """Detect upright orientation (0/90/180/270) using macOS CoreImage face detection."""
+    try:
+        import Foundation
+        import Quartz
+    except ImportError:
+        return bgr
+
+    h, w = bgr.shape[:2]
+    scale = min(1.0, 600.0 / max(h, w))
+    small = cv2.resize(bgr, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_AREA)
+
+    detector = Quartz.CIDetector.detectorOfType_context_options_(
+        Quartz.CIDetectorTypeFace,
+        None,
+        {Quartz.CIDetectorAccuracy: Quartz.CIDetectorAccuracyLow},
+    )
+
+    best_deg = 0
+    best_count = 0
+    for deg in (0, 90, 180, 270):
+        cand = _rotate_clockwise(small, deg)
+        ok, buf = cv2.imencode(".jpg", cand)
+        if not ok:
+            continue
+        ns_data = Foundation.NSData.dataWithBytes_length_(buf.tobytes(), len(buf))
+        ci_img = Quartz.CIImage.imageWithData_(ns_data)
+        if ci_img is None:
+            continue
+        faces = detector.featuresInImage_(ci_img)
+        count = len(faces) if faces else 0
+        if count > best_count:
+            best_count = count
+            best_deg = deg
+
+    if best_deg != 0 and best_count > 0:
+        return _rotate_clockwise(bgr, best_deg)
+    return bgr
+
+
 def process_image(source_path: Path, params: EditParams) -> Image.Image:
     """Load raw negative image and apply non-destructive edits, returning a PIL Image."""
     bgr = cv2.imread(str(source_path), cv2.IMREAD_COLOR)
     if bgr is None:
         raise ValueError(f"Could not read image: {source_path}")
 
-    # Apply rotation first or after? Rotating before crop/deskew matches user mental model
-    # when they rotate a sideways scan, or deskew+crop then rotate. Doing deskew+crop first
-    # keeps the scanner-bed edge detection accurate, then we apply user rotation.
     bgr = _deskew_and_crop(
         bgr,
         do_crop=params.auto_crop,
         do_deskew=params.auto_deskew,
         margin_px=params.crop_margin_px,
     )
+    if params.auto_rotate:
+        bgr = _auto_orient_90(bgr)
     bgr = _rotate_clockwise(bgr, params.rotation_deg)
 
     if params.auto_color:

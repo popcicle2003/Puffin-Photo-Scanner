@@ -64,6 +64,7 @@ function render() {
 
   $("stickyCrop").checked = !!proc.auto_crop;
   $("stickyDeskew").checked = !!proc.auto_deskew;
+  $("stickyRotate").checked = !!proc.auto_rotate;
   $("stickyColor").checked = !!proc.auto_color;
   $("stickyDescribe").checked = !!proc.auto_describe;
 
@@ -104,6 +105,7 @@ function render() {
 
       $("itemCrop").checked = !!item.params.auto_crop;
       $("itemDeskew").checked = !!item.params.auto_deskew;
+      $("itemRotate").checked = !!item.params.auto_rotate;
       $("itemColor").checked = !!item.params.auto_color;
 
       if (document.activeElement !== $("itemBox")) $("itemBox").value = item.box_name || "";
@@ -341,6 +343,7 @@ function initApp() {
 
   $("stickyCrop").onchange = (e) => saveConfigPatch({ auto_crop: e.target.checked });
   $("stickyDeskew").onchange = (e) => saveConfigPatch({ auto_deskew: e.target.checked });
+  $("stickyRotate").onchange = (e) => saveConfigPatch({ auto_rotate: e.target.checked });
   $("stickyColor").onchange = (e) => saveConfigPatch({ auto_color: e.target.checked });
   $("stickyDescribe").onchange = (e) => saveConfigPatch({ auto_describe: e.target.checked });
   $("momModeToggle").onchange = (e) => saveConfigPatch({ mom_mode: e.target.checked });
@@ -382,6 +385,7 @@ function initApp() {
   };
   $("itemCrop").onchange = (e) => updateCurrentItem({ auto_crop: e.target.checked });
   $("itemDeskew").onchange = (e) => updateCurrentItem({ auto_deskew: e.target.checked });
+  $("itemRotate").onchange = (e) => updateCurrentItem({ auto_rotate: e.target.checked });
   $("itemColor").onchange = (e) => updateCurrentItem({ auto_color: e.target.checked });
 
   $("itemBox").onchange = (e) => updateCurrentItem({ box_name: e.target.value });

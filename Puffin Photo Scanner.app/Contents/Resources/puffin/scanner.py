@@ -79,6 +79,7 @@ class ScanQueue:
             params=EditParams(
                 auto_crop=defaults.auto_crop,
                 auto_deskew=defaults.auto_deskew,
+                auto_rotate=defaults.auto_rotate,
                 auto_color=defaults.auto_color,
                 rotation_deg=0,
                 crop_margin_px=defaults.crop_margin_px,
