@@ -5,29 +5,35 @@
 <h1 align="center">Puffin Photo Scanner</h1>
 
 <p align="center">
-  A fast, native macOS photo-scanning triage app built for digitizing boxes of vintage prints (designed with the Plustek ePhoto Z300 in mind).
+  A fast, native macOS photo-scanning &amp; archival triage app built for digitizing boxes of vintage prints (supports Wi-Fi/Ethernet AirScan printers, Hot-Folders, and the Plustek ePhoto Z300).
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/puffin_app.png" width="860" alt="Puffin Photo Scanner Screenshot" />
 </p>
 
 ---
 
 ## Features
 
-* **Self-Contained Mac App (`Puffin Photo Scanner.app`):** Launches in a native macOS window with no Terminal window or browser tabs.
+* **3-Tab Workflow:**
+  * **1. Setup / Scan:** Select your AirScan Wi-Fi/Ethernet scanner or Hot-Folder, lock DPI dynamically to supported resolutions, enable **Split Multi-Photo Bed** (scan 2–4 photos on a flatbed at once), and set sticky Box, Divider, Date, Location, and Keyword defaults.
+  * **2. Edit / Process:** Fast keyboard-driven triage (`R` Rotate, `C` Crop, `E` Color, `Enter` Save & Next) with an on-demand **🎛 Manual Edit** drawer (click-and-drag custom crop, fine straighten `-15°..+15°`, exposure, contrast, white balance, and saturation).
+  * **3. History / Gallery:** Full-screen searchable gallery backed by a permanent SQLite database (`~/Library/Application Support/Puffin Photo Scanner/puffin.db`) with 1-click **Re-Edit from Negative**.
 * **Non-Destructive Dual Storage:**
-  * `Scanned Photos/<Box>/<Divider>/` — cropped, deskewed, color-corrected JPEGs with full EXIF metadata.
+  * `Scanned Photos/<Box>/<Divider>/` — processed JPEGs with full EXIF metadata (`DateTimeOriginal`, `ImageDescription`, `UserComment`, `XPKeywords`).
   * `Negatives/<Box>/<Divider>/` — untouched raw archival masters.
-* **Smart Auto-Processing (100% Local):**
-  * **Auto-Crop & Auto-Deskew** for tilted sheet-fed scans.
+* **Local Auto-Processing (M3 / M4):**
+  * **Auto-Crop & Auto-Deskew** (handles small prints in the corner of large legal flatbeds).
+  * **Eye/Mouth-Verified Auto-Rotate** using macOS CoreImage face landmarks + sky/brightness fallback.
   * **Auto-Color / Fade Recovery** for 1970s–1990s color casts.
-  * Sticky processing checkboxes so settings carry over photo-to-photo.
 * **Natural-Language Date & Consistency Checker:**
-  * Understands `"March 1990"`, `"Summer 1990"`, `"Christmas 1991"`, `"July 4, 1992"`, etc.
-  * Flags mismatches between your photo notes and EXIF date before saving.
-* **EXIF Location & Keywords + Optional Gemini AI:**
-  * Writes `DateTimeOriginal`, `ImageDescription`, `UserComment`, and `XPKeywords` directly into `.jpg` files.
-  * Optional **Auto-ID (Gemini)** (`gemini-2.5-flash`) for landmark/location identification & captioning, plus **AI Restore** (`gemini-2.5-flash-image`) for damaged or creased prints.
-* **Mom Mode ("Set & Forget"):** Simplified single-screen layout with a box picker, natural-language note box, and 4 large buttons (`Save`, `Rotate`, `Undo Crop`, `Skip`).
-* **1-Click GitHub Updates:** Built-in **Updates** panel pulls the latest version from GitHub.
+  * Understands `"March 1990"`, `"Summer 1990"`, `"Christmas 1991"`, `"July 4, 1992"`, and flags mismatches between your photo notes and EXIF date before saving.
+* **Optional Gemini AI:**
+  * **🏰 ID Landmark (`gemini-2.5-flash`):** Identifies landmarks/castles and suggests captions & keywords (~$0.0002/photo).
+  * **✨ AI Restore (`gemini-2.5-flash-image`):** Removes light leaks, scratches, and creases, then upscales, denoises, and restores vibrance.
+* **Persistent Settings & 1-Click Updates:**
+  * Settings, API key, and database live in `~/Library/Application Support/Puffin Photo Scanner/` so updates never wipe your configuration.
 
 ---
 
