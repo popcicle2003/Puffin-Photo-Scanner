@@ -87,15 +87,8 @@ function render() {
   $("homeStatsSub").textContent = `${history.length} photo(s) archived in library`;
   $("btnHomeScan").classList.toggle("hidden", !activeScanner);
 
-  // Mom mode toggle
-  const momMode = !!proc.mom_mode;
-  $("momModeToggle").checked = momMode;
-  $("proContextBar").classList.toggle("hidden", momMode);
-  $("momContextBar").classList.toggle("hidden", !momMode);
-
   // Context inputs (avoid overwriting active focus)
   if (document.activeElement !== $("ctxBox")) $("ctxBox").value = sess.box_name || "";
-  if (document.activeElement !== $("momBoxInput")) $("momBoxInput").value = sess.box_name || "";
   if (document.activeElement !== $("ctxDivider")) $("ctxDivider").value = sess.divider_name || "";
   if (document.activeElement !== $("ctxDate")) $("ctxDate").value = sess.default_date || "";
   if (document.activeElement !== $("ctxFuzzyDate")) $("ctxFuzzyDate").value = sess.fuzzy_date_label || "";
@@ -120,57 +113,40 @@ function render() {
   state.selectedId = item ? item.id : null;
 
   $("emptyState").classList.toggle("hidden", !!item);
-  $("proEditor").classList.toggle("hidden", !item || momMode);
-  $("momEditor").classList.toggle("hidden", !item || !momMode);
+  $("proEditor").classList.toggle("hidden", !item);
   $("filmstrip").classList.toggle("hidden", queue.length === 0 && history.length === 0);
 
   if (item) {
     const previewUrl = `/api/queue/${item.id}/preview?raw=${state.showRaw}&t=${state.previewBust}`;
-    if (momMode) {
-      $("momPreviewImg").src = `/api/queue/${item.id}/preview?raw=false&t=${state.previewBust}`;
-      $("btnMomUndoCrop").textContent = item.params.auto_crop ? "✂ Undo Crop" : "✂ Re-Apply Crop";
-      if (document.activeElement !== $("momNoteInput")) {
-        $("momNoteInput").value = item.description || "";
-      }
-      $("momParsedDateHint").textContent = item.date_taken ? `EXIF Date: ${item.date_taken}` : "Date: unset";
-      const dc = item.date_check || {};
-      const showDc = dc.status === "mismatch" || dc.status === "suggestion";
-      $("momDateCheckBox").classList.toggle("hidden", !showDc);
-      if (showDc) {
-        $("momDateCheckMsg").textContent = dc.reason;
-        $("btnMomApplySuggested").textContent = `Use ${dc.suggested_date}`;
-      }
-    } else {
-      $("previewImg").src = previewUrl;
-      $("previewBadge").classList.toggle("hidden", !state.showRaw);
-      $("btnToggleRaw").textContent = state.showRaw ? "Show Edited" : "Compare Original";
+    $("previewImg").src = previewUrl;
+    $("previewBadge").classList.toggle("hidden", !state.showRaw);
+    $("btnToggleRaw").textContent = state.showRaw ? "Show Edited" : "Compare Original";
 
-      $("itemCrop").checked = !!item.params.auto_crop;
-      $("itemDeskew").checked = !!item.params.auto_deskew;
-      $("itemRotate").checked = !!item.params.auto_rotate;
-      $("itemColor").checked = !!item.params.auto_color;
+    $("itemCrop").checked = !!item.params.auto_crop;
+    $("itemDeskew").checked = !!item.params.auto_deskew;
+    $("itemRotate").checked = !!item.params.auto_rotate;
+    $("itemColor").checked = !!item.params.auto_color;
 
-      if (document.activeElement !== $("itemBox")) $("itemBox").value = item.box_name || "";
-      if (document.activeElement !== $("itemDivider")) $("itemDivider").value = item.divider_name || "";
-      if (document.activeElement !== $("itemDate")) $("itemDate").value = item.date_taken || "";
-      if (document.activeElement !== $("itemFuzzyDate")) $("itemFuzzyDate").value = item.fuzzy_date || "";
-      if (document.activeElement !== $("itemLocation")) $("itemLocation").value = item.location || "";
-      if (document.activeElement !== $("itemKeywords")) $("itemKeywords").value = item.keywords || "";
-      if (document.activeElement !== $("itemDesc")) $("itemDesc").value = item.description || "";
+    if (document.activeElement !== $("itemBox")) $("itemBox").value = item.box_name || "";
+    if (document.activeElement !== $("itemDivider")) $("itemDivider").value = item.divider_name || "";
+    if (document.activeElement !== $("itemDate")) $("itemDate").value = item.date_taken || "";
+    if (document.activeElement !== $("itemFuzzyDate")) $("itemFuzzyDate").value = item.fuzzy_date || "";
+    if (document.activeElement !== $("itemLocation")) $("itemLocation").value = item.location || "";
+    if (document.activeElement !== $("itemKeywords")) $("itemKeywords").value = item.keywords || "";
+    if (document.activeElement !== $("itemDesc")) $("itemDesc").value = item.description || "";
 
-      const box = item.box_name || "Default Box";
-      const div = item.divider_name ? `${item.divider_name}/` : "";
-      const datePart = item.date_taken || "undated";
-      $("livePathPreview").textContent = `Scanned Photos/${box}/${div}${datePart}_...jpg`;
-      $("negPathPreview").textContent = `Negatives/${box}/${div}${datePart}_..._raw.png`;
+    const box = item.box_name || "Default Box";
+    const div = item.divider_name ? `${item.divider_name}/` : "";
+    const datePart = item.date_taken || "undated";
+    $("livePathPreview").textContent = `Scanned Photos/${box}/${div}${datePart}_...jpg`;
+    $("negPathPreview").textContent = `Negatives/${box}/${div}${datePart}_..._raw.png`;
 
-      const dc = item.date_check || {};
-      const showDc = dc.status === "mismatch" || dc.status === "suggestion";
-      $("dateCheckBox").classList.toggle("hidden", !showDc);
-      if (showDc) {
-        $("dateCheckMsg").textContent = dc.reason;
-        $("btnApplySuggestedDate").textContent = `Use ${dc.suggested_date}`;
-      }
+    const dc = item.date_check || {};
+    const showDc = dc.status === "mismatch" || dc.status === "suggestion";
+    $("dateCheckBox").classList.toggle("hidden", !showDc);
+    if (showDc) {
+      $("dateCheckMsg").textContent = dc.reason;
+      $("btnApplySuggestedDate").textContent = `Use ${dc.suggested_date}`;
     }
   }
 
@@ -281,12 +257,9 @@ async function runAirScan() {
     return;
   }
   const btn = $("btnAirScan");
-  const momBtn = $("btnMomAirScan");
   if (btn.disabled) return;
   btn.disabled = true;
-  momBtn.disabled = true;
   btn.blur();
-  momBtn.blur();
   const prevText = btn.textContent;
   btn.textContent = "Scanning...";
   showToast("Scanning from Wi-Fi scanner...", 8000);
@@ -310,7 +283,6 @@ async function runAirScan() {
     showToast(`Scan failed: ${e.message}`, 4500);
   } finally {
     btn.disabled = false;
-    momBtn.disabled = false;
     btn.textContent = prevText;
   }
 }
@@ -406,9 +378,8 @@ function initApp() {
   $("btnBannerContinue").onclick = () => $("sessionBanner").classList.add("hidden");
   $("btnBannerSwitch").onclick = () => {
     $("sessionBanner").classList.add("hidden");
-    const target = state.data?.config?.processing?.mom_mode ? $("momBoxInput") : $("ctxBox");
-    target.focus();
-    target.select();
+    $("ctxBox").focus();
+    $("ctxBox").select();
   };
   $("btnApplyContext").onclick = async () => {
     state.data = await api("/api/queue/apply-context", { method: "POST" });
@@ -418,7 +389,6 @@ function initApp() {
 
   // Context bar
   $("ctxBox").onchange = (e) => saveConfigPatch({ box_name: e.target.value });
-  $("momBoxInput").onchange = (e) => saveConfigPatch({ box_name: e.target.value });
   $("ctxDivider").onchange = (e) => saveConfigPatch({ divider_name: e.target.value });
   $("ctxDate").onchange = (e) => saveConfigPatch({ default_date: e.target.value });
   $("ctxFuzzyDate").onchange = (e) => saveConfigPatch({ fuzzy_date_label: e.target.value });
@@ -431,7 +401,6 @@ function initApp() {
   $("stickyRotate").onchange = (e) => saveConfigPatch({ auto_rotate: e.target.checked });
   $("stickyColor").onchange = (e) => saveConfigPatch({ auto_color: e.target.checked });
   $("stickyDescribe").onchange = (e) => saveConfigPatch({ auto_describe: e.target.checked });
-  $("momModeToggle").onchange = (e) => saveConfigPatch({ mom_mode: e.target.checked });
 
   $("tabQueue").onclick = () => { state.filmstripTab = "queue"; render(); };
   $("tabHistory").onclick = () => { state.filmstripTab = "history"; render(); };
@@ -449,7 +418,6 @@ function initApp() {
   $("btnRefreshScanners").onclick = refreshNetworkScanners;
   $("btnAirScan").onclick = runAirScan;
   $("btnHomeScan").onclick = runAirScan;
-  $("btnMomAirScan").onclick = runAirScan;
   $("btnEmptySim").onclick = simulateScan;
   $("btnHomeBrowseHistory").onclick = () => {
     state.filmstripTab = "history";
@@ -470,7 +438,7 @@ function initApp() {
     localStorage.removeItem("puffin_hide_guide");
   };
 
-  ["fileInput", "momFileInput", "emptyFileInput"].forEach((id) => {
+  ["fileInput", "emptyFileInput"].forEach((id) => {
     $(id).onchange = (e) => {
       uploadFiles(e.target.files);
       e.target.value = "";
@@ -517,27 +485,6 @@ function initApp() {
   $("btnApplySuggestedDate").onclick = () => {
     const dc = getSelectedItem()?.date_check;
     if (dc?.suggested_date) updateCurrentItem({ date_taken: dc.suggested_date });
-  };
-  $("btnMomApplySuggested").onclick = () => {
-    const dc = getSelectedItem()?.date_check;
-    if (dc?.suggested_date) updateCurrentItem({ date_taken: dc.suggested_date });
-  };
-
-  // Mom Mode controls
-  $("btnMomSave").onclick = acceptCurrent;
-  $("btnMomDiscard").onclick = discardCurrent;
-  $("btnMomRotate").onclick = () => {
-    const it = getSelectedItem();
-    if (it) updateCurrentItem({ rotation_deg: (it.params.rotation_deg + 90) % 360 });
-  };
-  $("btnMomUndoCrop").onclick = () => {
-    const it = getSelectedItem();
-    if (it) updateCurrentItem({ auto_crop: !it.params.auto_crop });
-  };
-  $("momNoteInput").oninput = (e) => {
-    clearTimeout($("momNoteInput")._t);
-    const val = e.target.value;
-    $("momNoteInput")._t = setTimeout(() => updateCurrentItem({ smart_note: val }), 250);
   };
 
   // Keyboard shortcuts (only when not typing in an input/textarea)

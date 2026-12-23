@@ -29,11 +29,6 @@
 
       <div class="topbar-actions">
         <button class="btn btn-ghost btn-sm" id="btnHelpGuide" title="Quick Start Guide">Guide</button>
-        <label class="mode-toggle" title="Simplified Set & Forget mode">
-          <input type="checkbox" id="momModeToggle" />
-          <span class="mode-slider"></span>
-          <span class="mode-label">Mom Mode</span>
-        </label>
         <button class="btn btn-ghost btn-sm" id="btnCheckUpdates">Updates</button>
         <button class="btn btn-ghost btn-sm" id="btnSettings">Settings</button>
       </div>
@@ -230,26 +225,6 @@
         </aside>
       </div>
 
-      <!-- Mom Mode View -->
-      <div class="mom-editor hidden" id="momEditor">
-        <div class="mom-preview-wrap">
-          <img id="momPreviewImg" alt="Photo preview" />
-        </div>
-        <div class="mom-note-bar">
-          <input type="text" id="momNoteInput" placeholder="When & what is this? (e.g. Summer 1990 - Beach trip)" />
-          <span class="mom-date-pill" id="momParsedDateHint">Date: from Box</span>
-        </div>
-        <div class="date-check-box hidden" id="momDateCheckBox" style="max-width:760px;width:100%;">
-          <div class="date-check-msg" id="momDateCheckMsg"></div>
-          <button class="btn btn-warning btn-sm" id="btnMomApplySuggested">Use Suggested Date</button>
-        </div>
-        <div class="mom-controls">
-          <button class="btn btn-success btn-xl" id="btnMomSave">✓ Save Photo</button>
-          <button class="btn btn-secondary btn-xl" id="btnMomRotate">↻ Rotate</button>
-          <button class="btn btn-warning btn-xl" id="btnMomUndoCrop">✂ Undo Crop</button>
-          <button class="btn btn-danger btn-xl" id="btnMomDiscard">✕ Skip</button>
-        </div>
-      </div>
     </main>
 
     <!-- Bottom Filmstrip Queue & Saved History -->
