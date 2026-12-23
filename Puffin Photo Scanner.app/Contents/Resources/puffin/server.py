@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import os
 import signal
+import subprocess
 import time
 from dataclasses import asdict
 from pathlib import Path
@@ -38,6 +39,7 @@ from puffin.storage import (
     list_boxes,
     list_dividers,
     re_render_existing_live,
+    sanitize_segment,
     save_scan_pair,
 )
 from puffin.updater import apply_update, check_for_updates
@@ -102,6 +104,12 @@ class NetworkScanRequest(BaseModel):
     base_url: str
     dpi: Optional[int] = None
     split_bed: bool = True
+
+
+class OpenFolderRequest(BaseModel):
+    target: str = "scanned"  # "root" | "scanned" | "negatives" | "box" | "neg_box"
+    box_name: Optional[str] = None
+    divider_name: Optional[str] = None
 
 
 async def _hot_folder_loop() -> None:
@@ -664,6 +672,32 @@ async def restore_discarded_item(item_id: str) -> dict:
 @app.get("/api/updates/check")
 async def api_check_updates() -> dict:
     return check_for_updates()
+
+
+@app.post("/api/open-folder")
+async def open_output_folder(body: OpenFolderRequest) -> dict:
+    root = Path(config.photo_root_dir)
+    box = sanitize_segment(body.box_name or config.session.box_name, "Default Box")
+    div = sanitize_segment(body.divider_name or config.session.divider_name, "")
+
+    if body.target == "root":
+        target = root
+    elif body.target == "negatives":
+        target = root / "Negatives"
+    elif body.target == "box":
+        target = root / "Scanned Photos" / box
+        if div and (target / div).exists():
+            target = target / div
+    elif body.target == "neg_box":
+        target = root / "Negatives" / box
+        if div and (target / div).exists():
+            target = target / div
+    else:
+        target = root / "Scanned Photos"
+
+    target.mkdir(parents=True, exist_ok=True)
+    subprocess.Popen(["open", str(target)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return {"ok": True, "path": str(target)}
 
 
 @app.post("/api/updates/apply")

@@ -136,6 +136,9 @@ function render() {
   if (document.activeElement !== $("ctxFuzzyDate")) $("ctxFuzzyDate").value = sess.fuzzy_date_label || "";
   if (document.activeElement !== $("ctxLocation")) $("ctxLocation").value = sess.default_location || "";
   if (document.activeElement !== $("ctxKeywords")) $("ctxKeywords").value = sess.default_keywords || "";
+  const boxSeg = sess.box_name || "Default Box";
+  const divSeg = sess.divider_name ? `/${sess.divider_name}` : "";
+  $("setupSavePath").textContent = `${cfg.photo_root_dir}/Scanned Photos/${boxSeg}${divSeg}`;
 
   $("stickyCrop").checked = !!proc.auto_crop;
   $("stickyDeskew").checked = !!proc.auto_deskew;
@@ -945,6 +948,21 @@ function initApp() {
     $("ctxBox").focus();
     $("ctxBox").select();
   };
+  $("btnSetupOpenPhotos").onclick = () =>
+    api("/api/open-folder", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ target: "box" }) });
+  $("btnSetupOpenNegatives").onclick = () =>
+    api("/api/open-folder", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ target: "neg_box" }) });
+  $("btnEditOpenFolder").onclick = () => {
+    const it = getSelectedItem();
+    api("/api/open-folder", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ target: "box", box_name: it?.box_name, divider_name: it?.divider_name }),
+    });
+  };
+  $("btnHistoryOpenFolder").onclick = () =>
+    api("/api/open-folder", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ target: "scanned" }) });
+
   $("btnApplyContext").onclick = async () => {
     state.data = await api("/api/queue/apply-context", { method: "POST" });
     render();

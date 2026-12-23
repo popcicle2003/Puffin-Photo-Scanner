@@ -134,8 +134,13 @@
               <label class="chk" title="Automatically identify landmarks &amp; suggest captions using Gemini Flash (~$0.0002/photo)"><input type="checkbox" id="stickyDescribe" /> Auto-ID (Gemini)</label>
             </div>
 
-            <div class="card-actions" style="margin-top: 6px;">
-              <button class="btn btn-ghost btn-sm" id="btnApplyContext" title="Update all currently queued photos with these Box, Divider, Date, Location &amp; Keyword defaults">Apply Defaults to Queue</button>
+            <div class="save-location-bar">
+              <div class="muted" style="font-size:11px;">Saving photos to: <code id="setupSavePath">~/Pictures/Puffin Photos/Scanned Photos/...</code></div>
+              <div style="display:flex;gap:6px;margin-top:6px;flex-wrap:wrap;">
+                <button class="btn btn-secondary btn-sm" id="btnSetupOpenPhotos" title="Open your Scanned Photos folder in Finder">📂 Open Photos Folder</button>
+                <button class="btn btn-ghost btn-sm" id="btnSetupOpenNegatives" title="Open your untouched Negatives folder in Finder">📂 Open Negatives</button>
+                <button class="btn btn-ghost btn-sm" id="btnApplyContext" title="Update all currently queued photos with these Box, Divider, Date, Location &amp; Keyword defaults">Apply Defaults to Queue</button>
+              </div>
             </div>
           </section>
         </div>
@@ -266,7 +271,10 @@
           </div>
 
           <div class="path-preview">
-            <div class="path-label">Live Output:</div>
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <div class="path-label">Live Output:</div>
+              <button class="btn btn-ghost btn-sm" id="btnEditOpenFolder" style="padding:2px 7px;font-size:11px;" title="Open destination folder in Finder">📂 Open</button>
+            </div>
             <code id="livePathPreview">Scanned Photos/...</code>
             <div class="path-label" style="margin-top:8px;">Archival Negative:</div>
             <code id="negPathPreview">Negatives/...</code>
@@ -289,6 +297,7 @@
           <option value="">All Boxes</option>
         </select>
         <span class="muted" id="historyTotalLabel">0 photos</span>
+        <button class="btn btn-secondary btn-sm" id="btnHistoryOpenFolder" title="Open Scanned Photos folder in Finder">📂 Open Photos Folder</button>
       </div>
       <div class="gallery-grid" id="galleryGrid"></div>
     </main>
