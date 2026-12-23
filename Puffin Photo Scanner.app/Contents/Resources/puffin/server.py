@@ -61,6 +61,7 @@ class ConfigUpdate(BaseModel):
     hot_folder_dir: Optional[str] = None
     hot_folder_enabled: Optional[bool] = None
     gemini_api_key: Optional[str] = None
+    onboarded: Optional[bool] = None
     auto_crop: Optional[bool] = None
     auto_deskew: Optional[bool] = None
     auto_rotate: Optional[bool] = None
@@ -210,6 +211,8 @@ async def update_config(body: ConfigUpdate) -> dict:
         config.hot_folder_enabled = body.hot_folder_enabled
     if body.gemini_api_key is not None and not body.gemini_api_key.startswith("••••"):
         config.gemini_api_key = body.gemini_api_key.strip()
+    if body.onboarded is not None:
+        config.onboarded = body.onboarded
 
     if body.auto_crop is not None:
         config.processing.auto_crop = body.auto_crop

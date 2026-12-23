@@ -62,6 +62,7 @@ class AppConfig:
     gemini_api_key: str = ""
     gemini_model: str = "gemini-2.5-flash-image"
     gemini_vision_model: str = "gemini-2.5-flash"
+    onboarded: bool = False
     processing: ProcessingDefaults = field(default_factory=ProcessingDefaults)
     session: SessionContext = field(default_factory=SessionContext)
 
@@ -110,6 +111,7 @@ def load_config(path: Optional[Path] = None) -> AppConfig:
         gemini_api_key=raw.get("gemini_api_key", ""),
         gemini_model=raw.get("gemini_model", "gemini-2.5-flash-image"),
         gemini_vision_model=raw.get("gemini_vision_model", "gemini-2.5-flash"),
+        onboarded=bool(raw.get("onboarded", False)),
         processing=ProcessingDefaults(
             auto_crop=bool(proc_raw.get("auto_crop", True)),
             auto_deskew=bool(proc_raw.get("auto_deskew", True)),

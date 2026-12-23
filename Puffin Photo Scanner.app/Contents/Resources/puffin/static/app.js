@@ -856,7 +856,7 @@ function initApp() {
       $("sessionBannerBox").textContent = box;
       $("sessionBanner").classList.remove("hidden");
     }
-    if (!localStorage.getItem("puffin_onboarded")) {
+    if (!state.data?.config?.onboarded) {
       openWelcomeWizard();
     }
   });
@@ -908,15 +908,16 @@ function initApp() {
   // Welcome Wizard controls
   $("btnWelcomePrev").onclick = () => { if (_welcomeStep > 1) { _welcomeStep -= 1; renderWelcomeStep(); } };
   $("btnWelcomeNext").onclick = () => { if (_welcomeStep < 3) { _welcomeStep += 1; renderWelcomeStep(); } };
-  $("btnWelcomeSkip").onclick = () => {
-    localStorage.setItem("puffin_onboarded", "1");
+  $("btnWelcomeSkip").onclick = async () => {
     $("welcomeModal").classList.add("hidden");
+    await saveConfigPatch({ onboarded: true });
   };
   $("btnWelcomeLaunchTour").onclick = async () => {
     const key = $("welcomeGeminiKey").value.trim();
-    if (key) await saveConfigPatch({ gemini_api_key: key });
-    localStorage.setItem("puffin_onboarded", "1");
+    const patch = { onboarded: true };
+    if (key) patch.gemini_api_key = key;
     $("welcomeModal").classList.add("hidden");
+    await saveConfigPatch(patch);
     startVirtualTour();
   };
   $("btnReopenWelcome").onclick = () => {
@@ -949,9 +950,9 @@ function initApp() {
     $("ctxBox").select();
   };
   $("btnSetupOpenPhotos").onclick = () =>
-    api("/api/open-folder", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ target: "box" }) });
+    api("/api/open-folder", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ target: "scanned" }) });
   $("btnSetupOpenNegatives").onclick = () =>
-    api("/api/open-folder", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ target: "neg_box" }) });
+    api("/api/open-folder", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ target: "negatives" }) });
   $("btnEditOpenFolder").onclick = () => {
     const it = getSelectedItem();
     api("/api/open-folder", {
