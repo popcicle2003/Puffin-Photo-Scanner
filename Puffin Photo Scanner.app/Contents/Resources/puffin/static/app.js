@@ -1,5 +1,6 @@
 const state = {
   data: null,
+  scanners: [],
   selectedId: null,
   showRaw: false,
   filmstripTab: "queue", // "queue" | "history"
@@ -34,6 +35,29 @@ function getSelectedItem() {
   return state.data.queue.find((i) => i.id === state.selectedId) || state.data.queue[0];
 }
 
+function updateDpiOptions() {
+  const sel = $("networkScannerSelect");
+  const dpiSel = $("ctxDpi");
+  const activeUrl = sel.value;
+  const scanner = state.scanners.find((s) => s.base_url === activeUrl);
+  const supported = scanner?.resolutions?.length ? scanner.resolutions : [300, 600];
+  const currentDpi = Number(state.data?.config?.processing?.dpi || 300);
+
+  dpiSel.innerHTML = supported
+    .map((r) => `<option value="${r}">${r} DPI</option>`)
+    .join("");
+
+  if (supported.includes(currentDpi)) {
+    dpiSel.value = String(currentDpi);
+  } else {
+    dpiSel.value = String(supported[0]);
+  }
+  dpiSel.disabled = supported.length <= 1;
+  dpiSel.title = supported.length <= 1
+    ? `${scanner?.model || "This scanner"} only supports ${supported[0]} DPI over AirScan`
+    : "Select scan resolution";
+}
+
 function render() {
   const d = state.data;
   if (!d) return;
@@ -42,10 +66,26 @@ function render() {
   const proc = cfg.processing;
   const sess = cfg.session;
 
-  // Scanner pill
-  const pill = $("scannerStatus");
-  pill.classList.toggle("connected", !!d.scanner.connected);
-  $("scannerStatusText").textContent = d.scanner.mode;
+  // Device pill status
+  const activeUrl = $("networkScannerSelect").value;
+  const activeScanner = state.scanners.find((s) => s.base_url === activeUrl);
+  const pill = document.querySelector(".device-pill");
+  if (pill) pill.classList.toggle("connected", !!(activeScanner || d.scanner?.connected));
+  updateDpiOptions();
+
+  // Home dashboard info
+  const history = d.history || [];
+  $("homeDeviceTitle").textContent = activeScanner
+    ? activeScanner.model
+    : d.scanner?.connected
+      ? d.scanner.model
+      : "Hot-Folder / File Drop";
+  $("homeDeviceSub").textContent = activeScanner
+    ? `Connected over network (AirScan · ${$("ctxDpi").value} DPI). Place 1–4 photos on the bed and click Scan.`
+    : "Drop photos onto this window, or click Choose Files to begin.";
+  $("homeBoxTitle").textContent = sess.box_name || "Default Box";
+  $("homeStatsSub").textContent = `${history.length} photo(s) archived in library`;
+  $("btnHomeScan").classList.toggle("hidden", !activeScanner);
 
   // Mom mode toggle
   const momMode = !!proc.mom_mode;
@@ -214,19 +254,23 @@ async function updateCurrentItem(patch) {
 
 async function refreshNetworkScanners() {
   const sel = $("networkScannerSelect");
-  sel.innerHTML = `<option value="">Searching Wi-Fi...</option>`;
+  sel.innerHTML = `<option value="">Searching scanners...</option>`;
   try {
     const res = await api("/api/scanners/network");
-    const list = res.scanners || [];
-    if (!list.length) {
-      sel.innerHTML = `<option value="">No AirScan found</option>`;
-      return;
+    state.scanners = res.scanners || [];
+    if (!state.scanners.length) {
+      sel.innerHTML = `<option value="">Hot-Folder / Local Files</option>`;
+    } else {
+      sel.innerHTML =
+        state.scanners
+          .map((s) => `<option value="${s.base_url}">${s.model || s.name}</option>`)
+          .join("") + `<option value="">Hot-Folder / Local Files</option>`;
     }
-    sel.innerHTML = list
-      .map((s) => `<option value="${s.base_url}">${s.model || s.name}</option>`)
-      .join("");
+    render();
   } catch (_) {
-    sel.innerHTML = `<option value="">Scan discovery error</option>`;
+    state.scanners = [];
+    sel.innerHTML = `<option value="">Hot-Folder / Local Files</option>`;
+    render();
   }
 }
 
@@ -401,12 +445,30 @@ function initApp() {
   };
 
   // Simulators, AirScan & Uploads
+  $("networkScannerSelect").onchange = () => render();
   $("btnRefreshScanners").onclick = refreshNetworkScanners;
   $("btnAirScan").onclick = runAirScan;
+  $("btnHomeScan").onclick = runAirScan;
   $("btnMomAirScan").onclick = runAirScan;
-  $("btnSimulate").onclick = simulateScan;
-  $("btnMomSimulate").onclick = simulateScan;
   $("btnEmptySim").onclick = simulateScan;
+  $("btnHomeBrowseHistory").onclick = () => {
+    state.filmstripTab = "history";
+    $("filmstrip").classList.remove("hidden");
+    render();
+  };
+
+  // Onboarding guide toggle
+  if (localStorage.getItem("puffin_hide_guide") === "1") {
+    $("onboardingCard").classList.add("hidden");
+  }
+  $("btnDismissGuide").onclick = () => {
+    $("onboardingCard").classList.add("hidden");
+    localStorage.setItem("puffin_hide_guide", "1");
+  };
+  $("btnHelpGuide").onclick = () => {
+    $("onboardingCard").classList.remove("hidden");
+    localStorage.removeItem("puffin_hide_guide");
+  };
 
   ["fileInput", "momFileInput", "emptyFileInput"].forEach((id) => {
     $(id).onchange = (e) => {

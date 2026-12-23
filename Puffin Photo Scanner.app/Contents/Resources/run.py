@@ -28,7 +28,20 @@ def _start_server() -> None:
     uvicorn.run("puffin.server:app", host=HOST, port=PORT, log_level="warning")
 
 
+def _set_macos_app_name(name: str = "Puffin Photo Scanner") -> None:
+    try:
+        import Foundation
+        info = Foundation.NSBundle.mainBundle().infoDictionary()
+        if info is not None:
+            info["CFBundleName"] = name
+            info["CFBundleDisplayName"] = name
+        Foundation.NSProcessInfo.processInfo().setProcessName_(name)
+    except Exception:
+        pass
+
+
 def main() -> None:
+    _set_macos_app_name("Puffin Photo Scanner")
     t = threading.Thread(target=_start_server, daemon=True)
     t.start()
     _wait_for_server(HOST, PORT)

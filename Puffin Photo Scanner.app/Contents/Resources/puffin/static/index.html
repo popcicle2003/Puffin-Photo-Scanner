@@ -19,19 +19,23 @@
         </div>
       </div>
 
-      <div class="status-pill" id="scannerStatus">
-        <span class="dot"></span>
-        <span id="scannerStatusText">Checking scanner...</span>
+      <div class="device-pill">
+        <span class="dot" id="scannerDot"></span>
+        <select id="networkScannerSelect" class="device-select" title="Select active scanner or source">
+          <option value="">Searching scanners...</option>
+        </select>
+        <button class="btn btn-ghost btn-sm" id="btnRefreshScanners" title="Refresh Scanners">↻</button>
       </div>
 
       <div class="topbar-actions">
+        <button class="btn btn-ghost btn-sm" id="btnHelpGuide" title="Quick Start Guide">Guide</button>
         <label class="mode-toggle" title="Simplified Set & Forget mode">
           <input type="checkbox" id="momModeToggle" />
           <span class="mode-slider"></span>
           <span class="mode-label">Mom Mode</span>
         </label>
-        <button class="btn btn-ghost" id="btnCheckUpdates">Updates</button>
-        <button class="btn btn-ghost" id="btnSettings">Settings</button>
+        <button class="btn btn-ghost btn-sm" id="btnCheckUpdates">Updates</button>
+        <button class="btn btn-ghost btn-sm" id="btnSettings">Settings</button>
       </div>
     </header>
 
@@ -75,14 +79,9 @@
       </div>
 
       <div class="feed-actions">
-        <select id="networkScannerSelect" style="width:170px;" title="Discovered Wi-Fi AirScan Scanners">
-          <option value="">Searching Wi-Fi...</option>
-        </select>
-        <button class="btn btn-ghost btn-sm" id="btnRefreshScanners" title="Refresh AirScan Scanners">↻</button>
         <label class="chk" title="Auto-split multiple photos placed on a flatbed scanner"><input type="checkbox" id="chkSplitBed" checked /> Split Bed</label>
-        <button class="btn btn-primary" id="btnAirScan">Scan (AirScan)</button>
+        <button class="btn btn-primary" id="btnAirScan">Scan Photo</button>
         <button class="btn btn-ghost btn-sm" id="btnApplyContext" title="Apply current Box, Divider & Date to all queued photos">Apply to Queue</button>
-        <button class="btn btn-secondary" id="btnSimulate">+ Simulate</button>
         <label class="btn btn-secondary upload-btn">
           + Add Files
           <input type="file" id="fileInput" multiple accept="image/*" hidden />
@@ -107,7 +106,6 @@
       </div>
       <div class="feed-actions">
         <button class="btn btn-primary btn-lg" id="btnMomAirScan">Scan Photo</button>
-        <button class="btn btn-secondary btn-lg" id="btnMomSimulate">+ Test Scan</button>
         <label class="btn btn-secondary btn-lg upload-btn">
           + Add Photos
           <input type="file" id="momFileInput" multiple accept="image/*" hidden />
@@ -117,20 +115,43 @@
 
     <!-- Main Workspace -->
     <main class="workspace" id="dropZone">
-      <!-- Empty State -->
-      <div class="empty-state" id="emptyState">
-        <div class="empty-icon">📷</div>
-        <h2>Ready for your next stack of photos</h2>
-        <p id="emptyHint">
-          Drop photos here, feed your Plustek Z300 into the Hot Folder, or click
-          <strong>+ Simulate Scan</strong> to test auto-crop, deskew, and fade recovery right now.
-        </p>
-        <div class="empty-buttons">
-          <button class="btn btn-primary btn-lg" id="btnEmptySim">+ Simulate Vintage Scan</button>
-          <label class="btn btn-secondary btn-lg upload-btn">
-            Choose Files
-            <input type="file" id="emptyFileInput" multiple accept="image/*" hidden />
-          </label>
+      <!-- Compact Home Dashboard (when queue is empty) -->
+      <div class="home-dashboard" id="emptyState">
+        <div class="home-grid">
+          <div class="home-card">
+            <div class="home-card-kicker">Active Device</div>
+            <h3 id="homeDeviceTitle">Searching for scanners...</h3>
+            <p class="muted" id="homeDeviceSub">Drop photos anywhere on this window, or click Scan Photo to pull from your scanner.</p>
+            <div class="home-card-actions">
+              <button class="btn btn-primary" id="btnHomeScan">Scan Photo</button>
+              <label class="btn btn-secondary upload-btn">
+                Choose Files
+                <input type="file" id="emptyFileInput" multiple accept="image/*" hidden />
+              </label>
+              <button class="btn btn-ghost btn-sm" id="btnEmptySim" title="Test pipeline with a sample vintage scan">Demo Scan</button>
+            </div>
+          </div>
+
+          <div class="home-card">
+            <div class="home-card-kicker">Current Archive Box</div>
+            <h3 id="homeBoxTitle">1990 - Box 1</h3>
+            <p class="muted" id="homeStatsSub">0 photos archived in your library</p>
+            <div class="home-card-actions">
+              <button class="btn btn-ghost btn-sm" id="btnHomeBrowseHistory">View Saved History</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="onboarding-card" id="onboardingCard">
+          <div class="onboarding-head">
+            <strong>Quick-Start Guide</strong>
+            <button class="btn btn-ghost btn-sm" id="btnDismissGuide">Hide</button>
+          </div>
+          <div class="onboarding-steps">
+            <div class="step-item"><span class="step-num">1</span><div><strong>Set Box & Date:</strong> Enter the box name, default year/month, and trip location once—every photo inherits it.</div></div>
+            <div class="step-item"><span class="step-num">2</span><div><strong>Scan or Drop:</strong> Lay 1–4 photos on your flatbed (with <em>Split Bed</em> on) or feed your Z300, then click <strong>Scan Photo</strong>.</div></div>
+            <div class="step-item"><span class="step-num">3</span><div><strong>Triage Fast:</strong> Use <code>R</code> to rotate, <code>C</code> for crop, <code>E</code> for color, and <code>Enter</code> to save both a live JPEG and an untouched Negative.</div></div>
+          </div>
         </div>
       </div>
 
