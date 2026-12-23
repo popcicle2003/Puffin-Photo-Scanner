@@ -6,7 +6,7 @@ import io
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional, Tuple
+from typing import List, Optional, Tuple
 
 import cv2
 import numpy as np
@@ -80,6 +80,55 @@ def _find_photo_contour(bgr: np.ndarray) -> Optional[np.ndarray]:
 
     # Scale contour back to original image coordinates
     return (largest.astype(np.float32) / scale).astype(np.int32)
+
+
+def split_flatbed_scan(source_path: Path, out_dir: Path, margin_px: int = 16) -> List[Path]:
+    """Detect multiple separated photos on a flatbed scan and save each as its own image."""
+    bgr = cv2.imread(str(source_path), cv2.IMREAD_COLOR)
+    if bgr is None:
+        return [source_path]
+
+    h, w = bgr.shape[:2]
+    scale = min(1.0, 1000.0 / max(h, w))
+    small = cv2.resize(bgr, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_AREA)
+    lab = cv2.cvtColor(small, cv2.COLOR_BGR2LAB).astype(np.float32)
+
+    bg_bgr, spread = _estimate_border_color(small)
+    bg_lab = cv2.cvtColor(bg_bgr.reshape(1, 1, 3).astype(np.uint8), cv2.COLOR_BGR2LAB).astype(np.float32)[0, 0]
+    dist = np.linalg.norm(lab - bg_lab, axis=2)
+    thresh_val = max(14.0, min(42.0, spread * 2.2 + 12.0))
+    mask = (dist > thresh_val).astype(np.uint8) * 255
+
+    kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (7, 7))
+    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel, iterations=2)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel, iterations=1)
+
+    contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    small_area = float(small.shape[0] * small.shape[1])
+    valid = [c for c in contours if 0.06 < (cv2.contourArea(c) / small_area) < 0.92]
+
+    if len(valid) <= 1:
+        return [source_path]
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    # Sort top-to-bottom, left-to-right
+    boxes = []
+    for c in valid:
+        x, y, cw, ch = cv2.boundingRect((c.astype(np.float32) / scale).astype(np.int32))
+        x1 = max(0, x - margin_px)
+        y1 = max(0, y - margin_px)
+        x2 = min(w, x + cw + margin_px)
+        y2 = min(h, y + ch + margin_px)
+        boxes.append((y1 // 100, x1, x1, y1, x2, y2))
+
+    boxes.sort()
+    results: List[Path] = []
+    for idx, (_, _, x1, y1, x2, y2) in enumerate(boxes):
+        crop = bgr[y1:y2, x1:x2]
+        part_path = out_dir / f"{source_path.stem}_part{idx + 1}.png"
+        cv2.imwrite(str(part_path), crop)
+        results.append(part_path)
+    return results
 
 
 def _deskew_and_crop(

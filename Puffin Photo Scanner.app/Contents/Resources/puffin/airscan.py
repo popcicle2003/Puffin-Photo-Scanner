@@ -1,0 +1,201 @@
+"""AirScan (eSCL) network scanner discovery and platen scanning for Puffin."""
+
+from __future__ import annotations
+
+import asyncio
+import re
+import subprocess
+import time
+import uuid
+import xml.etree.ElementTree as ET
+from pathlib import Path
+from typing import Dict, List, Optional
+from urllib.parse import urljoin
+
+import httpx
+
+
+def _run_dnssd_browse(regtype: str, timeout: float = 1.6) -> List[str]:
+    """Browse Bonjour services using macOS built-in dns-sd."""
+    proc = subprocess.Popen(
+        ["dns-sd", "-B", regtype, "local"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+    )
+    time.sleep(timeout)
+    proc.terminate()
+    try:
+        out, _ = proc.communicate(timeout=1.0)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        out, _ = proc.communicate()
+
+    names: List[str] = []
+    for line in (out or "").splitlines():
+        if " Add " in line and regtype in line:
+            parts = line.split(regtype, 1)
+            if len(parts) == 2:
+                svc = parts[1].strip()
+                if svc and svc not in names:
+                    names.append(svc)
+    return names
+
+
+def _resolve_dnssd(service_name: str, regtype: str, timeout: float = 1.2) -> Optional[dict]:
+    """Resolve host, port, and eSCL root path (rs=) for a Bonjour scanner."""
+    proc = subprocess.Popen(
+        ["dns-sd", "-L", service_name, regtype, "local"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        text=True,
+    )
+    time.sleep(timeout)
+    proc.terminate()
+    try:
+        out, _ = proc.communicate(timeout=1.0)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        out, _ = proc.communicate()
+
+    host = None
+    port = None
+    rs = "eSCL"
+    for line in (out or "").splitlines():
+        m_reach = re.search(r"can be reached at\s+([^\s:]+):(\d+)", line)
+        if m_reach:
+            host = m_reach.group(1).rstrip(".")
+            port = int(m_reach.group(2))
+        m_rs = re.search(r"\brs=([^\s]+)", line)
+        if m_rs:
+            rs = m_rs.group(1).strip("/")
+
+    if not host or not port:
+        return None
+
+    scheme = "https" if regtype == "_uscans._tcp" else "http"
+    return {
+        "name": service_name,
+        "host": host,
+        "port": port,
+        "scheme": scheme,
+        "base_url": f"{scheme}://{host}:{port}/{rs}",
+    }
+
+
+async def fetch_capabilities(base_url: str) -> dict:
+    """Fetch eSCL ScannerCapabilities XML and extract model + max platen dimensions."""
+    url = f"{base_url.rstrip('/')}/ScannerCapabilities"
+    async with httpx.AsyncClient(verify=False, timeout=5.0) as client:
+        resp = await client.get(url)
+        resp.raise_for_status()
+
+    root = ET.fromstring(resp.text)
+
+    def _find_text(tag_suffix: str, default: str = "") -> str:
+        for el in root.iter():
+            if el.tag.endswith(tag_suffix) and el.text:
+                return el.text.strip()
+        return default
+
+    model = _find_text("MakeAndModel", "Network AirScan Scanner")
+    max_w = int(_find_text("MaxWidth", "2550"))
+    max_h = int(_find_text("MaxHeight", "3508"))
+    return {
+        "model": model,
+        "max_width": max_w,
+        "max_height": max_h,
+        "base_url": base_url.rstrip("/"),
+    }
+
+
+async def discover_escl_scanners() -> List[Dict]:
+    """Discover all AirScan (eSCL) scanners on the local network."""
+    found: List[Dict] = []
+    seen_urls: set[str] = set()
+
+    for regtype in ("_uscan._tcp", "_uscans._tcp"):
+        names = await asyncio.to_thread(_run_dnssd_browse, regtype)
+        for name in names:
+            info = await asyncio.to_thread(_resolve_dnssd, name, regtype)
+            if not info or info["base_url"] in seen_urls:
+                continue
+            seen_urls.add(info["base_url"])
+            try:
+                caps = await fetch_capabilities(info["base_url"])
+                info["model"] = caps["model"]
+                info["max_width"] = caps["max_width"]
+                info["max_height"] = caps["max_height"]
+            except Exception:
+                info["model"] = info["name"]
+                info["max_width"] = 2550
+                info["max_height"] = 3508
+            found.append(info)
+
+    return found
+
+
+async def scan_escl_platen(
+    base_url: str,
+    staging_dir: Path,
+    dpi: int = 300,
+) -> Path:
+    """Trigger a platen scan on an eSCL scanner and save the resulting JPEG."""
+    staging_dir.mkdir(parents=True, exist_ok=True)
+    base = base_url.rstrip("/")
+
+    try:
+        caps = await fetch_capabilities(base)
+        max_w = caps["max_width"]
+        max_h = caps["max_height"]
+    except Exception:
+        max_w, max_h = 2550, 3508
+
+    xml_payload = f"""<?xml version="1.0" encoding="UTF-8"?>
+<scan:ScanSettings xmlns:pwg="http://www.pwg.org/schemas/2010/12/sm"
+                   xmlns:scan="http://schemas.hp.com/imaging/escl/2011/05/03">
+  <pwg:Version>2.5</pwg:Version>
+  <pwg:ScanRegions>
+    <pwg:ScanRegion>
+      <pwg:XOffset>0</pwg:XOffset>
+      <pwg:YOffset>0</pwg:YOffset>
+      <pwg:Width>{max_w}</pwg:Width>
+      <pwg:Height>{max_h}</pwg:Height>
+      <pwg:ContentRegionUnits>escl:ThreeHundredthsOfInches</pwg:ContentRegionUnits>
+    </pwg:ScanRegion>
+  </pwg:ScanRegions>
+  <pwg:InputSource>Platen</pwg:InputSource>
+  <pwg:DocumentFormat>image/jpeg</pwg:DocumentFormat>
+  <scan:ColorMode>RGB24</scan:ColorMode>
+  <scan:XResolution>{dpi}</scan:XResolution>
+  <scan:YResolution>{dpi}</scan:YResolution>
+</scan:ScanSettings>"""
+
+    async with httpx.AsyncClient(verify=False, timeout=45.0) as client:
+        job_resp = await client.post(
+            f"{base}/ScanJobs",
+            content=xml_payload.encode("utf-8"),
+            headers={"Content-Type": "text/xml"},
+        )
+        if job_resp.status_code not in (200, 201):
+            raise RuntimeError(f"Scanner rejected scan job ({job_resp.status_code}): {job_resp.text[:200]}")
+
+        location = job_resp.headers.get("Location") or job_resp.headers.get("location")
+        if not location:
+            raise RuntimeError("Scanner did not return a ScanJob Location header.")
+        job_url = urljoin(f"{base}/", location)
+        doc_url = f"{job_url.rstrip('/')}/NextDocument"
+
+        # Poll NextDocument while scanner warms up / scans
+        for _ in range(30):
+            doc_resp = await client.get(doc_url)
+            if doc_resp.status_code == 200 and doc_resp.content:
+                out_path = staging_dir / f"airscan_{uuid.uuid4().hex[:8]}.jpg"
+                out_path.write_bytes(doc_resp.content)
+                return out_path
+            if doc_resp.status_code in (503, 404):
+                await asyncio.sleep(1.0)
+                continue
+            raise RuntimeError(f"Scanner document error ({doc_resp.status_code})")
+
+    raise RuntimeError("Timed out waiting for scanned image from network scanner.")

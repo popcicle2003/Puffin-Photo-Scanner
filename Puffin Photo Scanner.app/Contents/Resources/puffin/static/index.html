@@ -74,10 +74,16 @@
       </div>
 
       <div class="feed-actions">
+        <select id="networkScannerSelect" style="width:170px;" title="Discovered Wi-Fi AirScan Scanners">
+          <option value="">Searching Wi-Fi...</option>
+        </select>
+        <button class="btn btn-ghost btn-sm" id="btnRefreshScanners" title="Refresh AirScan Scanners">↻</button>
+        <label class="chk" title="Auto-split multiple photos placed on a flatbed scanner"><input type="checkbox" id="chkSplitBed" checked /> Split Bed</label>
+        <button class="btn btn-primary" id="btnAirScan">Scan (AirScan)</button>
         <button class="btn btn-ghost btn-sm" id="btnApplyContext" title="Apply current Box, Divider & Date to all queued photos">Apply to Queue</button>
-        <button class="btn btn-secondary" id="btnSimulate">+ Simulate Scan</button>
-        <label class="btn btn-primary upload-btn">
-          + Drop / Add Photos
+        <button class="btn btn-secondary" id="btnSimulate">+ Simulate</button>
+        <label class="btn btn-secondary upload-btn">
+          + Add Files
           <input type="file" id="fileInput" multiple accept="image/*" hidden />
         </label>
       </div>
@@ -99,8 +105,9 @@
         <input type="text" id="momBoxInput" list="boxSuggestions" placeholder="e.g. 1990 - Family Box" />
       </div>
       <div class="feed-actions">
+        <button class="btn btn-primary btn-lg" id="btnMomAirScan">Scan Photo</button>
         <button class="btn btn-secondary btn-lg" id="btnMomSimulate">+ Test Scan</button>
-        <label class="btn btn-primary btn-lg upload-btn">
+        <label class="btn btn-secondary btn-lg upload-btn">
           + Add Photos
           <input type="file" id="momFileInput" multiple accept="image/*" hidden />
         </label>

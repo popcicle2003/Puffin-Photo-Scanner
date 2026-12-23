@@ -15,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from puffin import __version__
+from puffin.airscan import discover_escl_scanners, scan_escl_platen
 from puffin.config import AppConfig, load_config, save_config
 from puffin.gemini_restore import describe_photo_with_gemini, restore_photo_with_gemini
 from puffin.processor import (
@@ -23,6 +24,7 @@ from puffin.processor import (
     parse_natural_date,
     process_image,
     render_jpeg_bytes,
+    split_flatbed_scan,
 )
 from puffin.scanner import (
     STAGING_DIR,
@@ -75,6 +77,12 @@ class ItemUpdate(BaseModel):
     location: Optional[str] = None
     keywords: Optional[str] = None
     smart_note: Optional[str] = None
+
+
+class NetworkScanRequest(BaseModel):
+    base_url: str
+    dpi: Optional[int] = None
+    split_bed: bool = True
 
 
 async def _hot_folder_loop() -> None:
@@ -230,6 +238,48 @@ async def _auto_describe_item(item_id: str) -> None:
             item.keywords = ", ".join(merged)
     except Exception:
         pass
+
+
+@app.get("/api/scanners/network")
+async def list_network_scanners() -> dict:
+    scanners = await discover_escl_scanners()
+    return {"scanners": scanners}
+
+
+@app.post("/api/scan/network")
+async def scan_from_network(body: NetworkScanRequest) -> dict:
+    dpi = body.dpi or config.processing.dpi
+    try:
+        raw_path = await scan_escl_platen(
+            base_url=body.base_url,
+            staging_dir=STAGING_DIR,
+            dpi=dpi,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+    parts = split_flatbed_scan(raw_path, STAGING_DIR) if body.split_bed else [raw_path]
+    if len(parts) > 1 and raw_path.exists():
+        raw_path.unlink(missing_ok=True)
+
+    added = []
+    for p in parts:
+        item = queue.add_file(
+            file_path=p,
+            box_name=config.session.box_name,
+            divider_name=config.session.divider_name,
+            date_taken=config.session.default_date,
+            fuzzy_date=config.session.fuzzy_date_label,
+            defaults=_current_defaults(),
+            location=config.session.default_location,
+            keywords=config.session.default_keywords,
+            source_kind="airscan",
+            move_file=True,
+        )
+        if config.processing.auto_describe and config.gemini_api_key.strip():
+            asyncio.create_task(_auto_describe_item(item.id))
+        added.append(_serialize_item(item))
+    return {"added": added}
 
 
 @app.post("/api/scan/simulate")

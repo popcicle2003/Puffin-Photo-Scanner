@@ -10,7 +10,13 @@ sys.path.insert(0, str(APP_RESOURCES))
 import piexif
 from fastapi.testclient import TestClient
 
-from puffin.processor import EditParams, check_date_consistency, parse_natural_date, process_image
+from puffin.processor import (
+    EditParams,
+    check_date_consistency,
+    parse_natural_date,
+    process_image,
+    split_flatbed_scan,
+)
 from puffin.scanner import generate_simulated_scan
 from puffin.server import app
 from puffin.storage import save_scan_pair
@@ -72,6 +78,17 @@ def test_api_flow() -> None:
     assert parse_natural_date("July 4, 1992") == "1992-07-04"
     assert parse_natural_date("Summer '89") == "1989-07"
     assert parse_natural_date("Jean, Alan, and Heather Breckenridge in summer of 1990") == "1990-07"
+
+    # Multi-photo flatbed split test
+    import cv2, numpy as np
+    with tempfile.TemporaryDirectory() as tmp:
+        bed = np.full((1000, 1400, 3), (240, 240, 240), dtype=np.uint8)
+        bed[100:450, 100:600] = (60, 120, 180)
+        bed[520:900, 750:1280] = (180, 90, 60)
+        bed_path = Path(tmp) / "bed.png"
+        cv2.imwrite(str(bed_path), bed)
+        parts = split_flatbed_scan(bed_path, Path(tmp) / "parts")
+        assert len(parts) == 2, f"Expected 2 split photos, got {len(parts)}"
 
     dc = check_date_consistency("1990", "", "Jean, Alan, and Heather Breckenridge in summer of 1990")
     assert dc["status"] == "suggestion" and dc["suggested_date"] == "1990-07"

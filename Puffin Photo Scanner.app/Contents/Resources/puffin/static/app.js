@@ -182,6 +182,52 @@ async function updateCurrentItem(patch) {
   render();
 }
 
+async function refreshNetworkScanners() {
+  const sel = $("networkScannerSelect");
+  sel.innerHTML = `<option value="">Searching Wi-Fi...</option>`;
+  try {
+    const res = await api("/api/scanners/network");
+    const list = res.scanners || [];
+    if (!list.length) {
+      sel.innerHTML = `<option value="">No AirScan found</option>`;
+      return;
+    }
+    sel.innerHTML = list
+      .map((s) => `<option value="${s.base_url}">${s.model || s.name}</option>`)
+      .join("");
+  } catch (_) {
+    sel.innerHTML = `<option value="">Scan discovery error</option>`;
+  }
+}
+
+async function runAirScan() {
+  const baseUrl = $("networkScannerSelect").value;
+  if (!baseUrl) {
+    showToast("No Wi-Fi AirScan scanner selected — click ↻ to search again", 3500);
+    return;
+  }
+  showToast("Scanning from Wi-Fi scanner...", 8000);
+  try {
+    const res = await api("/api/scan/network", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        base_url: baseUrl,
+        dpi: Number($("ctxDpi").value || 300),
+        split_bed: $("chkSplitBed").checked,
+      }),
+    });
+    if (res.added && res.added.length) {
+      state.selectedId = res.added[0].id;
+      state.previewBust = Date.now();
+    }
+    await refreshState();
+    showToast(`Scanned ${res.added.length} photo(s)!`);
+  } catch (e) {
+    showToast(`Scan failed: ${e.message}`, 4500);
+  }
+}
+
 async function simulateScan() {
   const res = await api("/api/scan/simulate", { method: "POST" });
   state.selectedId = res.item.id;
@@ -260,6 +306,7 @@ async function aiRestoreCurrent() {
 
 // Wire events
 function initApp() {
+  refreshNetworkScanners();
   refreshState().then(() => {
     const box = state.data?.config?.session?.box_name;
     if (box) {
@@ -298,7 +345,10 @@ function initApp() {
   $("stickyDescribe").onchange = (e) => saveConfigPatch({ auto_describe: e.target.checked });
   $("momModeToggle").onchange = (e) => saveConfigPatch({ mom_mode: e.target.checked });
 
-  // Simulators & Uploads
+  // Simulators, AirScan & Uploads
+  $("btnRefreshScanners").onclick = refreshNetworkScanners;
+  $("btnAirScan").onclick = runAirScan;
+  $("btnMomAirScan").onclick = runAirScan;
   $("btnSimulate").onclick = simulateScan;
   $("btnMomSimulate").onclick = simulateScan;
   $("btnEmptySim").onclick = simulateScan;
