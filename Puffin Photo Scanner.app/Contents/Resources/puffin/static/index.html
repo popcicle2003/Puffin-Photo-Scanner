@@ -363,13 +363,47 @@
             </div>
           </div>
 
-          <!-- Step 2: Live Device Discovery -->
+          <!-- Step 2: Live Device Discovery & Scanning Best Practices -->
           <div class="welcome-step hidden" id="wStep2">
             <h3 style="margin:0 0 4px;" id="welcomeDeviceCount">Scanning for devices...</h3>
             <p class="muted" style="margin:0 0 10px;">
               Puffin works with <strong>Wi-Fi / Ethernet AirScan printers</strong>, <strong>USB scanners</strong> (like the Plustek ePhoto Z300), and any <strong>Hot-Folder</strong> or local image files.
             </p>
             <div class="welcome-device-list" id="welcomeDeviceList"></div>
+
+            <div class="best-practices-grid">
+              <div class="bp-card">
+                <div class="bp-head">
+                  <svg width="42" height="32" viewBox="0 0 42 32" aria-hidden="true">
+                    <rect x="1" y="1" width="40" height="30" rx="3" fill="#f8fafc" stroke="#475569" stroke-width="1.5"/>
+                    <rect x="5" y="5" width="13" height="9" rx="1" fill="#3b82f6"/>
+                    <rect x="23" y="5" width="13" height="9" rx="1" fill="#16a34a"/>
+                    <rect x="5" y="18" width="13" height="9" rx="1" fill="#f59e0b"/>
+                  </svg>
+                  <strong>Flatbed Best Practices</strong>
+                </div>
+                <ul class="bp-list">
+                  <li>Leave a small gap between 2–4 photos—<strong>don't overlap</strong>.</li>
+                  <li>Keep photos slightly inside the glass edges (avoid touching the rim).</li>
+                  <li>Wipe glass clean and close the lid flat.</li>
+                </ul>
+              </div>
+              <div class="bp-card">
+                <div class="bp-head">
+                  <svg width="42" height="32" viewBox="0 0 42 32" aria-hidden="true">
+                    <rect x="4" y="12" width="34" height="16" rx="3" fill="#1e293b" stroke="#475569" stroke-width="1.5"/>
+                    <rect x="11" y="3" width="20" height="12" rx="1" fill="#38bdf8"/>
+                    <path d="M21 7 L21 13 M18 10 L21 13 L24 10" stroke="#0f172a" stroke-width="1.5" fill="none"/>
+                  </svg>
+                  <strong>Sheet-Fed (Z300) Tips</strong>
+                </div>
+                <ul class="bp-list">
+                  <li>Feed <strong>one photo at a time</strong>, gently against the side guide.</li>
+                  <li>Check backs for sticky album residue or tape before feeding.</li>
+                  <li>Use a flatbed for fragile, torn, or curled prints.</li>
+                </ul>
+              </div>
+            </div>
           </div>
 
           <!-- Step 3: Optional BYOK Gemini API Key -->

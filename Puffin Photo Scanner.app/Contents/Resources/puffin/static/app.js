@@ -122,10 +122,13 @@ function render() {
     : isUsb
       ? `[USB] ${d.scanner.model}`
       : "Hot-Folder / Local Files";
+  const splitOn = $("chkSplitBed").checked;
   $("homeDeviceSub").textContent = activeScanner
-    ? `Connected over network (AirScan · ${$("ctxDpi").value} DPI). Place 1–4 photos on the bed and click Scan Photo.`
+    ? splitOn
+      ? `Connected over network (AirScan · ${$("ctxDpi").value} DPI). Place 1–4 photos on the bed with a small gap between them and click Scan Photo.`
+      : `Connected over network (AirScan · ${$("ctxDpi").value} DPI). Place 1 photo on the bed and click Scan Photo.`
     : isUsb
-      ? "USB scanner connected. Feed photos into the scanner or Hot-Folder."
+      ? "USB scanner connected. Feed photos one at a time into the scanner or Hot-Folder."
       : "Drop photos onto this window, or click Choose Files to begin.";
   $("btnAirScan").classList.toggle("hidden", !activeScanner);
 
@@ -994,6 +997,7 @@ function initApp() {
     $("networkScannerSelect").value = e.target.value;
     render();
   };
+  $("chkSplitBed").onchange = () => render();
   $("btnRefreshScanners").onclick = refreshNetworkScanners;
   $("btnSetupRefreshScanners").onclick = refreshNetworkScanners;
   $("btnAirScan").onclick = runAirScan;
