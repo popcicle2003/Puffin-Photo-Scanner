@@ -1,0 +1,6 @@
+.venv/
+__pycache__/
+*.pyc
+.opus_staging/
+opus_config.json
+.DS_Store

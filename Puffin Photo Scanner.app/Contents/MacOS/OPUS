@@ -1,0 +1,12 @@
+#!/bin/zsh
+# Resolve OPUS.app/Contents/MacOS -> project root
+APP_ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
+cd "$APP_ROOT" || exit 1
+
+if [ ! -d ".venv" ]; then
+  /usr/bin/python3 -m venv .venv
+  .venv/bin/pip install --upgrade pip
+  .venv/bin/pip install -r requirements.txt
+fi
+
+exec .venv/bin/python run.py

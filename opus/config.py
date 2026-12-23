@@ -1,0 +1,110 @@
+"""Persistent configuration and session state for OPUS."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Optional
+
+DEFAULT_ROOT_DIR = Path.home() / "Pictures" / "OPUS Photos"
+DEFAULT_HOT_FOLDER = Path.home() / "Pictures" / "OPUS Inbox"
+CONFIG_PATH = Path(__file__).resolve().parent.parent / "opus_config.json"
+
+
+@dataclass
+class ProcessingDefaults:
+    auto_crop: bool = True
+    auto_deskew: bool = True
+    auto_color: bool = True
+    auto_describe: bool = False
+    dpi: int = 300
+    crop_margin_px: int = 6
+    mom_mode: bool = False
+
+
+@dataclass
+class SessionContext:
+    box_name: str = "1990 - Box 1"
+    divider_name: str = ""
+    default_date: str = "1990"
+    fuzzy_date_label: str = ""
+    default_location: str = ""
+    default_keywords: str = ""
+
+
+@dataclass
+class AppConfig:
+    photo_root_dir: str = str(DEFAULT_ROOT_DIR)
+    hot_folder_dir: str = str(DEFAULT_HOT_FOLDER)
+    hot_folder_enabled: bool = True
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-2.5-flash-image"
+    gemini_vision_model: str = "gemini-2.5-flash"
+    processing: ProcessingDefaults = field(default_factory=ProcessingDefaults)
+    session: SessionContext = field(default_factory=SessionContext)
+
+    def ensure_directories(self) -> None:
+        try:
+            root = Path(self.photo_root_dir)
+            (root / "Scanned Photos").mkdir(parents=True, exist_ok=True)
+            (root / "Negatives").mkdir(parents=True, exist_ok=True)
+            Path(self.hot_folder_dir).mkdir(parents=True, exist_ok=True)
+        except PermissionError:
+            base = Path(__file__).resolve().parent.parent / "OPUS Library"
+            self.photo_root_dir = str(base)
+            self.hot_folder_dir = str(base / "Inbox")
+            (base / "Scanned Photos").mkdir(parents=True, exist_ok=True)
+            (base / "Negatives").mkdir(parents=True, exist_ok=True)
+            Path(self.hot_folder_dir).mkdir(parents=True, exist_ok=True)
+
+
+def load_config(path: Optional[Path] = None) -> AppConfig:
+    target = path or CONFIG_PATH
+    if not target.exists():
+        cfg = AppConfig()
+        cfg.ensure_directories()
+        save_config(cfg, target)
+        return cfg
+
+    try:
+        raw = json.loads(target.read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        cfg = AppConfig()
+        cfg.ensure_directories()
+        return cfg
+
+    proc_raw = raw.get("processing", {})
+    sess_raw = raw.get("session", {})
+    cfg = AppConfig(
+        photo_root_dir=raw.get("photo_root_dir", str(DEFAULT_ROOT_DIR)),
+        hot_folder_dir=raw.get("hot_folder_dir", str(DEFAULT_HOT_FOLDER)),
+        hot_folder_enabled=bool(raw.get("hot_folder_enabled", True)),
+        gemini_api_key=raw.get("gemini_api_key", ""),
+        gemini_model=raw.get("gemini_model", "gemini-2.5-flash-image"),
+        gemini_vision_model=raw.get("gemini_vision_model", "gemini-2.5-flash"),
+        processing=ProcessingDefaults(
+            auto_crop=bool(proc_raw.get("auto_crop", True)),
+            auto_deskew=bool(proc_raw.get("auto_deskew", True)),
+            auto_color=bool(proc_raw.get("auto_color", True)),
+            auto_describe=bool(proc_raw.get("auto_describe", False)),
+            dpi=int(proc_raw.get("dpi", 300)),
+            crop_margin_px=int(proc_raw.get("crop_margin_px", 6)),
+            mom_mode=bool(proc_raw.get("mom_mode", False)),
+        ),
+        session=SessionContext(
+            box_name=sess_raw.get("box_name", "1990 - Box 1"),
+            divider_name=sess_raw.get("divider_name", ""),
+            default_date=sess_raw.get("default_date", "1990"),
+            fuzzy_date_label=sess_raw.get("fuzzy_date_label", ""),
+            default_location=sess_raw.get("default_location", ""),
+            default_keywords=sess_raw.get("default_keywords", ""),
+        ),
+    )
+    cfg.ensure_directories()
+    return cfg
+
+
+def save_config(cfg: AppConfig, path: Optional[Path] = None) -> None:
+    target = path or CONFIG_PATH
+    target.write_text(json.dumps(asdict(cfg), indent=2), encoding="utf-8")

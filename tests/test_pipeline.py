@@ -1,0 +1,92 @@
+"""End-to-end verification for OPUS image pipeline, storage, and API."""
+
+from pathlib import Path
+import tempfile
+
+import piexif
+from fastapi.testclient import TestClient
+
+from opus.processor import EditParams, check_date_consistency, parse_natural_date, process_image
+from opus.scanner import generate_simulated_scan
+from opus.server import app
+from opus.storage import save_scan_pair
+
+
+def test_processor_and_storage() -> None:
+    sim_path = generate_simulated_scan(0)
+    try:
+        params = EditParams(auto_crop=True, auto_deskew=True, auto_color=True, dpi=300)
+        edited = process_image(sim_path, params)
+        # Should crop away the 1400x1000 scanner bed down to ~980x660 photo
+        assert edited.width < 1200 and edited.height < 850, f"Unexpected size: {edited.size}"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            live_path, neg_path = save_scan_pair(
+                raw_source=sim_path,
+                photo_root=root,
+                box_name="1990 - Box 1",
+                divider_name="07 - July",
+                params=params,
+                date_taken="1990-07",
+                fuzzy_date="July 1990",
+                description="Beach trip",
+            )
+            assert live_path.exists()
+            assert neg_path.exists()
+            assert "Scanned Photos/1990 - Box 1/07 - July" in str(live_path)
+            assert "Negatives/1990 - Box 1/07 - July" in str(neg_path)
+
+            exif_data = piexif.load(str(live_path))
+            assert exif_data["Exif"][piexif.ExifIFD.DateTimeOriginal] == b"1990:07:01 12:00:00"
+            desc = exif_data["0th"][piexif.ImageIFD.ImageDescription].decode("utf-8")
+            assert "July 1990" in desc and "Beach trip" in desc
+    finally:
+        sim_path.unlink(missing_ok=True)
+
+
+def test_api_flow() -> None:
+    client = TestClient(app)
+    r = client.get("/")
+    assert r.status_code == 200
+    assert "Puffin" in r.text
+
+    r_state = client.get("/api/state")
+    assert r_state.status_code == 200
+    assert "scanner" in r_state.json()
+
+    r_sim = client.post("/api/scan/simulate")
+    assert r_sim.status_code == 200
+    item_id = r_sim.json()["item"]["id"]
+
+    r_prev = client.get(f"/api/queue/{item_id}/preview")
+    assert r_prev.status_code == 200
+    assert r_prev.headers["content-type"] == "image/jpeg"
+
+    assert parse_natural_date("March 1990 - Beach trip") == "1990-03"
+    assert parse_natural_date("July 4, 1992") == "1992-07-04"
+    assert parse_natural_date("Summer '89") == "1989-07"
+    assert parse_natural_date("Jean, Alan, and Heather Breckenridge in summer of 1990") == "1990-07"
+
+    dc = check_date_consistency("1990", "", "Jean, Alan, and Heather Breckenridge in summer of 1990")
+    assert dc["status"] == "suggestion" and dc["suggested_date"] == "1990-07"
+
+    r_ctx = client.post("/api/queue/apply-context")
+    assert r_ctx.status_code == 200
+
+    r_note = client.post(
+        f"/api/queue/{item_id}/params",
+        json={"smart_note": "March 1990 - Grandma's house"},
+    )
+    assert r_note.status_code == 200
+    assert r_note.json()["item"]["date_taken"] == "1990-03"
+    assert r_note.json()["item"]["description"] == "March 1990 - Grandma's house"
+
+    r_del = client.delete(f"/api/queue/{item_id}")
+    assert r_del.status_code == 200
+
+
+if __name__ == "__main__":
+    test_processor_and_storage()
+    test_api_flow()
+    print("ALL OPUS TESTS PASSED!")

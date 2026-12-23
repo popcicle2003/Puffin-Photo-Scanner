@@ -1,0 +1,452 @@
+"""FastAPI backend server for OPUS."""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import signal
+from dataclasses import asdict
+from pathlib import Path
+from typing import List, Optional
+
+from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi.responses import FileResponse, Response
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from opus import __version__
+from opus.config import AppConfig, load_config, save_config
+from opus.gemini_restore import describe_photo_with_gemini, restore_photo_with_gemini
+from opus.processor import (
+    EditParams,
+    check_date_consistency,
+    parse_natural_date,
+    process_image,
+    render_jpeg_bytes,
+)
+from opus.scanner import (
+    STAGING_DIR,
+    ScanQueue,
+    detect_plustek_z300,
+    generate_simulated_scan,
+)
+from opus.storage import list_boxes, list_dividers, save_scan_pair
+from opus.updater import apply_update, check_for_updates
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+
+app = FastAPI(title="OPUS — Open Photo Universal Scanner", version=__version__)
+app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+config: AppConfig = load_config()
+queue = ScanQueue()
+_sim_counter = 0
+
+
+class ConfigUpdate(BaseModel):
+    photo_root_dir: Optional[str] = None
+    hot_folder_dir: Optional[str] = None
+    hot_folder_enabled: Optional[bool] = None
+    gemini_api_key: Optional[str] = None
+    auto_crop: Optional[bool] = None
+    auto_deskew: Optional[bool] = None
+    auto_color: Optional[bool] = None
+    auto_describe: Optional[bool] = None
+    dpi: Optional[int] = None
+    mom_mode: Optional[bool] = None
+    box_name: Optional[str] = None
+    divider_name: Optional[str] = None
+    default_date: Optional[str] = None
+    fuzzy_date_label: Optional[str] = None
+    default_location: Optional[str] = None
+    default_keywords: Optional[str] = None
+
+
+class ItemUpdate(BaseModel):
+    auto_crop: Optional[bool] = None
+    auto_deskew: Optional[bool] = None
+    auto_color: Optional[bool] = None
+    rotation_deg: Optional[int] = None
+    box_name: Optional[str] = None
+    divider_name: Optional[str] = None
+    date_taken: Optional[str] = None
+    fuzzy_date: Optional[str] = None
+    description: Optional[str] = None
+    location: Optional[str] = None
+    keywords: Optional[str] = None
+    smart_note: Optional[str] = None
+
+
+async def _hot_folder_loop() -> None:
+    while True:
+        try:
+            if config.hot_folder_enabled:
+                defaults = EditParams(
+                    auto_crop=config.processing.auto_crop,
+                    auto_deskew=config.processing.auto_deskew,
+                    auto_color=config.processing.auto_color,
+                    crop_margin_px=config.processing.crop_margin_px,
+                    dpi=config.processing.dpi,
+                )
+                added = queue.poll_hot_folder(
+                    hot_folder=Path(config.hot_folder_dir),
+                    box_name=config.session.box_name,
+                    divider_name=config.session.divider_name,
+                    date_taken=config.session.default_date,
+                    fuzzy_date=config.session.fuzzy_date_label,
+                    defaults=defaults,
+                    location=config.session.default_location,
+                    keywords=config.session.default_keywords,
+                )
+                if config.processing.auto_describe and config.gemini_api_key.strip():
+                    for it in added:
+                        asyncio.create_task(_auto_describe_item(it.id))
+        except Exception:
+            pass
+        await asyncio.sleep(1.2)
+
+
+@app.on_event("startup")
+async def on_startup() -> None:
+    asyncio.create_task(_hot_folder_loop())
+
+
+@app.get("/")
+async def index() -> FileResponse:
+    return FileResponse(str(STATIC_DIR / "index.html"))
+
+
+def _serialize_item(item) -> dict:
+    return {
+        "id": item.id,
+        "original_name": item.original_name,
+        "created_at": item.created_at,
+        "box_name": item.box_name,
+        "divider_name": item.divider_name,
+        "date_taken": item.date_taken,
+        "fuzzy_date": item.fuzzy_date,
+        "description": item.description,
+        "location": item.location,
+        "keywords": item.keywords,
+        "params": asdict(item.params),
+        "has_restored": bool(item.restored_path and Path(item.restored_path).exists()),
+        "source_kind": item.source_kind,
+        "date_check": check_date_consistency(item.date_taken, item.fuzzy_date, item.description),
+    }
+
+
+@app.get("/api/state")
+async def get_state() -> dict:
+    root = Path(config.photo_root_dir)
+    cfg_dict = asdict(config)
+    # Mask API key in general state payload
+    has_key = bool(config.gemini_api_key.strip())
+    cfg_dict["gemini_api_key"] = "••••" + config.gemini_api_key[-4:] if has_key else ""
+    cfg_dict["has_gemini_key"] = has_key
+
+    return {
+        "version": __version__,
+        "config": cfg_dict,
+        "scanner": detect_plustek_z300(),
+        "queue": [_serialize_item(i) for i in queue.list_items()],
+        "boxes": list_boxes(root),
+        "dividers": list_dividers(root, config.session.box_name),
+    }
+
+
+@app.post("/api/config")
+async def update_config(body: ConfigUpdate) -> dict:
+    if body.photo_root_dir is not None:
+        config.photo_root_dir = body.photo_root_dir
+    if body.hot_folder_dir is not None:
+        config.hot_folder_dir = body.hot_folder_dir
+    if body.hot_folder_enabled is not None:
+        config.hot_folder_enabled = body.hot_folder_enabled
+    if body.gemini_api_key is not None and not body.gemini_api_key.startswith("••••"):
+        config.gemini_api_key = body.gemini_api_key.strip()
+
+    if body.auto_crop is not None:
+        config.processing.auto_crop = body.auto_crop
+    if body.auto_deskew is not None:
+        config.processing.auto_deskew = body.auto_deskew
+    if body.auto_color is not None:
+        config.processing.auto_color = body.auto_color
+    if body.auto_describe is not None:
+        config.processing.auto_describe = body.auto_describe
+    if body.dpi is not None:
+        config.processing.dpi = body.dpi
+    if body.mom_mode is not None:
+        config.processing.mom_mode = body.mom_mode
+
+    if body.box_name is not None:
+        config.session.box_name = body.box_name
+    if body.divider_name is not None:
+        config.session.divider_name = body.divider_name
+    if body.default_date is not None:
+        config.session.default_date = body.default_date
+    if body.fuzzy_date_label is not None:
+        config.session.fuzzy_date_label = body.fuzzy_date_label
+    if body.default_location is not None:
+        config.session.default_location = body.default_location
+    if body.default_keywords is not None:
+        config.session.default_keywords = body.default_keywords
+
+    config.ensure_directories()
+    save_config(config)
+    return await get_state()
+
+
+def _current_defaults() -> EditParams:
+    return EditParams(
+        auto_crop=config.processing.auto_crop,
+        auto_deskew=config.processing.auto_deskew,
+        auto_color=config.processing.auto_color,
+        crop_margin_px=config.processing.crop_margin_px,
+        dpi=config.processing.dpi,
+    )
+
+
+async def _auto_describe_item(item_id: str) -> None:
+    item = queue.get(item_id)
+    if not item or not config.gemini_api_key.strip():
+        return
+    try:
+        base_img = process_image(Path(item.source_path), item.params)
+        hint = f"{item.box_name} {item.divider_name} {item.location}".strip()
+        res = await describe_photo_with_gemini(
+            pil_img=base_img,
+            api_key=config.gemini_api_key,
+            model=config.gemini_vision_model,
+            context_hint=hint,
+        )
+        if res["description"] and not item.description:
+            item.description = res["description"]
+        if res["location"]:
+            item.location = res["location"] if not item.location else f"{res['location']} ({item.location})"
+        if res["keywords"]:
+            existing = [k.strip() for k in item.keywords.split(",") if k.strip()]
+            new_kws = [k.strip() for k in res["keywords"].split(",") if k.strip()]
+            merged = list(dict.fromkeys(existing + new_kws))
+            item.keywords = ", ".join(merged)
+    except Exception:
+        pass
+
+
+@app.post("/api/scan/simulate")
+async def simulate_scan() -> dict:
+    global _sim_counter
+    sim_path = generate_simulated_scan(_sim_counter)
+    _sim_counter += 1
+    item = queue.add_file(
+        file_path=sim_path,
+        box_name=config.session.box_name,
+        divider_name=config.session.divider_name,
+        date_taken=config.session.default_date,
+        fuzzy_date=config.session.fuzzy_date_label,
+        defaults=_current_defaults(),
+        location=config.session.default_location,
+        keywords=config.session.default_keywords,
+        source_kind="simulator",
+        move_file=True,
+    )
+    if config.processing.auto_describe and config.gemini_api_key.strip():
+        asyncio.create_task(_auto_describe_item(item.id))
+    return {"item": _serialize_item(item)}
+
+
+@app.post("/api/scan/upload")
+async def upload_scans(files: List[UploadFile] = File(...)) -> dict:
+    added = []
+    for f in files:
+        tmp = STAGING_DIR / f"upload_{f.filename}"
+        tmp.write_bytes(await f.read())
+        item = queue.add_file(
+            file_path=tmp,
+            box_name=config.session.box_name,
+            divider_name=config.session.divider_name,
+            date_taken=config.session.default_date,
+            fuzzy_date=config.session.fuzzy_date_label,
+            defaults=_current_defaults(),
+            location=config.session.default_location,
+            keywords=config.session.default_keywords,
+            source_kind="upload",
+            move_file=True,
+        )
+        if config.processing.auto_describe and config.gemini_api_key.strip():
+            asyncio.create_task(_auto_describe_item(item.id))
+        added.append(_serialize_item(item))
+    return {"added": added}
+
+
+@app.get("/api/queue/{item_id}/preview")
+async def preview_item(item_id: str, raw: bool = False, use_restored: bool = True) -> Response:
+    item = queue.get(item_id)
+    if not item:
+        raise HTTPException(status_code=404, detail="Queue item not found")
+
+    src = Path(item.source_path)
+    if raw:
+        from PIL import Image
+        img = Image.open(src).convert("RGB")
+        data = render_jpeg_bytes(img, quality=88)
+        return Response(content=data, media_type="image/jpeg")
+
+    if use_restored and item.restored_path and Path(item.restored_path).exists():
+        from PIL import Image
+        img = Image.open(item.restored_path).convert("RGB")
+        data = render_jpeg_bytes(img, quality=90)
+        return Response(content=data, media_type="image/jpeg")
+
+    img = process_image(src, item.params)
+    data = render_jpeg_bytes(img, quality=90)
+    return Response(content=data, media_type="image/jpeg")
+
+
+@app.post("/api/queue/{item_id}/params")
+async def update_item_params(item_id: str, body: ItemUpdate) -> dict:
+    item = queue.get(item_id)
+    if not item:
+        raise HTTPException(status_code=404, detail="Queue item not found")
+
+    if body.auto_crop is not None:
+        item.params.auto_crop = body.auto_crop
+    if body.auto_deskew is not None:
+        item.params.auto_deskew = body.auto_deskew
+    if body.auto_color is not None:
+        item.params.auto_color = body.auto_color
+    if body.rotation_deg is not None:
+        item.params.rotation_deg = body.rotation_deg % 360
+    if body.box_name is not None:
+        item.box_name = body.box_name
+    if body.divider_name is not None:
+        item.divider_name = body.divider_name
+    if body.smart_note is not None:
+        item.description = body.smart_note
+        parsed = parse_natural_date(body.smart_note)
+        if parsed:
+            item.date_taken = parsed
+            item.fuzzy_date = body.smart_note
+    if body.date_taken is not None:
+        item.date_taken = body.date_taken
+    if body.fuzzy_date is not None:
+        item.fuzzy_date = body.fuzzy_date
+    if body.description is not None:
+        item.description = body.description
+    if body.location is not None:
+        item.location = body.location
+    if body.keywords is not None:
+        item.keywords = body.keywords
+
+    return {"item": _serialize_item(item)}
+
+
+@app.post("/api/queue/{item_id}/describe")
+async def ai_describe_item(item_id: str) -> dict:
+    item = queue.get(item_id)
+    if not item:
+        raise HTTPException(status_code=404, detail="Queue item not found")
+    try:
+        base_img = process_image(Path(item.source_path), item.params)
+        hint = f"{item.box_name} {item.divider_name} {item.location}".strip()
+        res = await describe_photo_with_gemini(
+            pil_img=base_img,
+            api_key=config.gemini_api_key,
+            model=config.gemini_vision_model,
+            context_hint=hint,
+        )
+        if res["description"]:
+            item.description = res["description"]
+        if res["location"]:
+            item.location = res["location"]
+        if res["keywords"]:
+            existing = [k.strip() for k in item.keywords.split(",") if k.strip()]
+            new_kws = [k.strip() for k in res["keywords"].split(",") if k.strip()]
+            item.keywords = ", ".join(list(dict.fromkeys(existing + new_kws)))
+        return {"ok": True, "item": _serialize_item(item)}
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/queue/apply-context")
+async def apply_context_to_queue() -> dict:
+    """Update all pending queue items to match the current Box, Divider, and Default Date."""
+    for item in queue.list_items():
+        item.box_name = config.session.box_name
+        item.divider_name = config.session.divider_name
+        if config.session.default_date:
+            item.date_taken = config.session.default_date
+        if config.session.fuzzy_date_label:
+            item.fuzzy_date = config.session.fuzzy_date_label
+        if config.session.default_location:
+            item.location = config.session.default_location
+        if config.session.default_keywords:
+            item.keywords = config.session.default_keywords
+    return await get_state()
+
+
+@app.post("/api/queue/{item_id}/restore")
+async def ai_restore_item(item_id: str) -> dict:
+    item = queue.get(item_id)
+    if not item:
+        raise HTTPException(status_code=404, detail="Queue item not found")
+
+    try:
+        base_img = process_image(Path(item.source_path), item.params)
+        out_path = STAGING_DIR / f"{item.id}_restored.png"
+        await restore_photo_with_gemini(
+            pil_img=base_img,
+            api_key=config.gemini_api_key,
+            model=config.gemini_model,
+            output_path=out_path,
+        )
+        item.restored_path = str(out_path)
+        return {"ok": True, "item": _serialize_item(item)}
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/queue/{item_id}/accept")
+async def accept_item(item_id: str) -> dict:
+    item = queue.get(item_id)
+    if not item:
+        raise HTTPException(status_code=404, detail="Queue item not found")
+
+    restored = Path(item.restored_path) if item.restored_path else None
+    live_path, neg_path = save_scan_pair(
+        raw_source=Path(item.source_path),
+        photo_root=Path(config.photo_root_dir),
+        box_name=item.box_name,
+        divider_name=item.divider_name,
+        params=item.params,
+        date_taken=item.date_taken,
+        description=item.description,
+        fuzzy_date=item.fuzzy_date,
+        location=item.location,
+        keywords=item.keywords,
+        restored_override_path=restored,
+    )
+    queue.remove(item_id)
+    return {
+        "ok": True,
+        "live_path": str(live_path),
+        "negative_path": str(neg_path),
+    }
+
+
+@app.delete("/api/queue/{item_id}")
+async def discard_item(item_id: str) -> dict:
+    queue.remove(item_id)
+    return {"ok": True}
+
+
+@app.get("/api/updates/check")
+async def api_check_updates() -> dict:
+    return check_for_updates()
+
+
+@app.post("/api/updates/apply")
+async def api_apply_update() -> dict:
+    res = apply_update()
+    if res.get("ok"):
+        asyncio.get_event_loop().call_later(0.8, lambda: os.kill(os.getpid(), signal.SIGTERM))
+    return res

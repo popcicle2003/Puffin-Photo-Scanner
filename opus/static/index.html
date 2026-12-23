@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Puffin Photo Scanner</title>
+  <link rel="icon" type="image/png" href="/static/puffin_logo.png" />
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <!-- Top Bar -->
+    <header class="topbar">
+      <div class="brand">
+        <img src="/static/puffin_logo.png" alt="Puffin Logo" class="brand-logo" />
+        <div>
+          <div class="brand-title">Puffin</div>
+          <div class="brand-sub">Photo Scanner</div>
+        </div>
+      </div>
+
+      <div class="status-pill" id="scannerStatus">
+        <span class="dot"></span>
+        <span id="scannerStatusText">Checking scanner...</span>
+      </div>
+
+      <div class="topbar-actions">
+        <label class="mode-toggle" title="Simplified Set & Forget mode">
+          <input type="checkbox" id="momModeToggle" />
+          <span class="mode-slider"></span>
+          <span class="mode-label">Mom Mode</span>
+        </label>
+        <button class="btn btn-ghost" id="btnCheckUpdates">Updates</button>
+        <button class="btn btn-ghost" id="btnSettings">Settings</button>
+      </div>
+    </header>
+
+    <!-- Pro Context Bar -->
+    <section class="context-bar" id="proContextBar">
+      <div class="context-group">
+        <label>Box / Collection
+          <input type="text" id="ctxBox" list="boxSuggestions" placeholder="e.g. 1990 - Box 1" />
+          <datalist id="boxSuggestions"></datalist>
+        </label>
+        <label>Divider / Month
+          <input type="text" id="ctxDivider" list="dividerSuggestions" placeholder="e.g. 07 - July (optional)" />
+          <datalist id="dividerSuggestions"></datalist>
+        </label>
+        <label>Default Date
+          <input type="text" id="ctxDate" placeholder="1990 or 1990-07-14" />
+        </label>
+        <label>Fuzzy Date Note
+          <input type="text" id="ctxFuzzyDate" placeholder="e.g. Summer 1990" />
+        </label>
+        <label>Location / Trip
+          <input type="text" id="ctxLocation" placeholder="e.g. Germany" />
+        </label>
+        <label>Keywords
+          <input type="text" id="ctxKeywords" placeholder="e.g. castle, travel" />
+        </label>
+        <label>DPI
+          <select id="ctxDpi">
+            <option value="300">300 DPI</option>
+            <option value="600">600 DPI</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="sticky-toggles">
+        <label class="chk"><input type="checkbox" id="stickyCrop" /> Auto-Crop</label>
+        <label class="chk"><input type="checkbox" id="stickyDeskew" /> Auto-Deskew</label>
+        <label class="chk"><input type="checkbox" id="stickyColor" /> Auto-Color</label>
+        <label class="chk" title="Auto-identify landmarks & captions with Gemini Flash (~$0.0002/photo)"><input type="checkbox" id="stickyDescribe" /> Auto-ID (Gemini)</label>
+      </div>
+
+      <div class="feed-actions">
+        <button class="btn btn-ghost btn-sm" id="btnApplyContext" title="Apply current Box, Divider & Date to all queued photos">Apply to Queue</button>
+        <button class="btn btn-secondary" id="btnSimulate">+ Simulate Scan</button>
+        <label class="btn btn-primary upload-btn">
+          + Drop / Add Photos
+          <input type="file" id="fileInput" multiple accept="image/*" hidden />
+        </label>
+      </div>
+    </section>
+
+    <!-- Session Box Reminder Banner -->
+    <div class="session-banner hidden" id="sessionBanner">
+      <span>Currently saving into Box: <strong id="sessionBannerBox"></strong> — still on this box?</span>
+      <div class="session-banner-actions">
+        <button class="btn btn-success btn-sm" id="btnBannerContinue">Yes, Continue</button>
+        <button class="btn btn-secondary btn-sm" id="btnBannerSwitch">Switch Box</button>
+      </div>
+    </div>
+
+    <!-- Mom Mode Header -->
+    <section class="mom-bar hidden" id="momContextBar">
+      <div class="mom-box-picker">
+        <span class="mom-label">Which box are we scanning?</span>
+        <input type="text" id="momBoxInput" list="boxSuggestions" placeholder="e.g. 1990 - Family Box" />
+      </div>
+      <div class="feed-actions">
+        <button class="btn btn-secondary btn-lg" id="btnMomSimulate">+ Test Scan</button>
+        <label class="btn btn-primary btn-lg upload-btn">
+          + Add Photos
+          <input type="file" id="momFileInput" multiple accept="image/*" hidden />
+        </label>
+      </div>
+    </section>
+
+    <!-- Main Workspace -->
+    <main class="workspace" id="dropZone">
+      <!-- Empty State -->
+      <div class="empty-state" id="emptyState">
+        <div class="empty-icon">📷</div>
+        <h2>Ready for your next stack of photos</h2>
+        <p id="emptyHint">
+          Drop photos here, feed your Plustek Z300 into the Hot Folder, or click
+          <strong>+ Simulate Scan</strong> to test auto-crop, deskew, and fade recovery right now.
+        </p>
+        <div class="empty-buttons">
+          <button class="btn btn-primary btn-lg" id="btnEmptySim">+ Simulate Vintage Scan</button>
+          <label class="btn btn-secondary btn-lg upload-btn">
+            Choose Files
+            <input type="file" id="emptyFileInput" multiple accept="image/*" hidden />
+          </label>
+        </div>
+      </div>
+
+      <!-- Pro Editor View -->
+      <div class="pro-editor hidden" id="proEditor">
+        <div class="canvas-pane">
+          <div class="canvas-toolbar">
+            <div class="tool-group">
+              <button class="btn btn-ghost btn-sm" id="btnToggleRaw" title="Hold or click to compare original negative">Compare Original</button>
+              <button class="btn btn-ghost btn-sm" id="btnRotateLeft" title="Rotate Left">↺ 90°</button>
+              <button class="btn btn-ghost btn-sm" id="btnRotateRight" title="Rotate Right (R)">↻ 90° (R)</button>
+            </div>
+            <div class="tool-group">
+              <label class="chk-pill"><input type="checkbox" id="itemCrop" /> Crop (C)</label>
+              <label class="chk-pill"><input type="checkbox" id="itemDeskew" /> Deskew</label>
+              <label class="chk-pill"><input type="checkbox" id="itemColor" /> Color Fix (E)</label>
+            </div>
+            <div class="tool-group">
+              <button class="btn btn-secondary btn-sm" id="btnAiDescribe" title="Identify landmark & suggest caption/keywords with Gemini Flash">🏰 ID Landmark</button>
+              <button class="btn btn-accent btn-sm" id="btnAiRestore">✨ AI Restore (Gemini)</button>
+            </div>
+          </div>
+
+          <div class="preview-frame">
+            <img id="previewImg" alt="Scan preview" />
+            <div class="preview-badge hidden" id="previewBadge">ORIGINAL NEGATIVE</div>
+            <div class="spinner-overlay hidden" id="restoreSpinner">
+              <div class="spinner"></div>
+              <div>Restoring with Gemini AI...</div>
+            </div>
+          </div>
+
+          <div class="canvas-footer">
+            <button class="btn btn-danger" id="btnDiscard">Discard (⌫)</button>
+            <div class="shortcut-hint">Shortcuts: <strong>Enter</strong> Save & Next · <strong>R</strong> Rotate · <strong>C</strong> Crop · <strong>E</strong> Color</div>
+            <button class="btn btn-success btn-lg" id="btnAccept">Save & Next (Enter) →</button>
+          </div>
+        </div>
+
+        <aside class="inspector-pane">
+          <h3>Photo Details</h3>
+          <label>Box / Folder
+            <input type="text" id="itemBox" />
+          </label>
+          <label>Divider / Month
+            <input type="text" id="itemDivider" placeholder="Leave blank if none" />
+          </label>
+          <label>Date Taken (YYYY, YYYY-MM, or YYYY-MM-DD)
+            <input type="text" id="itemDate" placeholder="e.g. 1990-07" />
+          </label>
+          <label>Fuzzy Date Note
+            <input type="text" id="itemFuzzyDate" placeholder="e.g. Summer 1990" />
+          </label>
+          <label>Location
+            <input type="text" id="itemLocation" placeholder="e.g. Neuschwanstein Castle, Germany" />
+          </label>
+          <label>Keywords (comma-separated)
+            <input type="text" id="itemKeywords" placeholder="castle, Germany, 1990" />
+          </label>
+          <label>Description / Back of Photo Notes
+            <textarea id="itemDesc" rows="4" placeholder="Who is in the photo, location, event..."></textarea>
+          </label>
+
+          <div class="date-check-box hidden" id="dateCheckBox">
+            <div class="date-check-msg" id="dateCheckMsg"></div>
+            <button class="btn btn-warning btn-sm" id="btnApplySuggestedDate">Use Suggested Date</button>
+          </div>
+
+          <div class="path-preview">
+            <div class="path-label">Live Output:</div>
+            <code id="livePathPreview">Scanned Photos/...</code>
+            <div class="path-label" style="margin-top:8px;">Archival Negative:</div>
+            <code id="negPathPreview">Negatives/...</code>
+          </div>
+        </aside>
+      </div>
+
+      <!-- Mom Mode View -->
+      <div class="mom-editor hidden" id="momEditor">
+        <div class="mom-preview-wrap">
+          <img id="momPreviewImg" alt="Photo preview" />
+        </div>
+        <div class="mom-note-bar">
+          <input type="text" id="momNoteInput" placeholder="When & what is this? (e.g. Summer 1990 - Beach trip)" />
+          <span class="mom-date-pill" id="momParsedDateHint">Date: from Box</span>
+        </div>
+        <div class="date-check-box hidden" id="momDateCheckBox" style="max-width:760px;width:100%;">
+          <div class="date-check-msg" id="momDateCheckMsg"></div>
+          <button class="btn btn-warning btn-sm" id="btnMomApplySuggested">Use Suggested Date</button>
+        </div>
+        <div class="mom-controls">
+          <button class="btn btn-success btn-xl" id="btnMomSave">✓ Save Photo</button>
+          <button class="btn btn-secondary btn-xl" id="btnMomRotate">↻ Rotate</button>
+          <button class="btn btn-warning btn-xl" id="btnMomUndoCrop">✂ Undo Crop</button>
+          <button class="btn btn-danger btn-xl" id="btnMomDiscard">✕ Skip</button>
+        </div>
+      </div>
+    </main>
+
+    <!-- Bottom Filmstrip Queue -->
+    <footer class="filmstrip hidden" id="filmstrip">
+      <div class="filmstrip-meta">
+        <span id="queueCount">0 in queue</span>
+      </div>
+      <div class="filmstrip-items" id="filmstripItems"></div>
+    </footer>
+
+    <!-- Toast -->
+    <div class="toast hidden" id="toast"></div>
+
+    <!-- Settings Modal -->
+    <div class="modal-backdrop hidden" id="settingsModal">
+      <div class="modal">
+        <div class="modal-header">
+          <h2>OPUS Settings</h2>
+          <button class="btn btn-ghost btn-sm" id="btnCloseSettings">✕</button>
+        </div>
+        <div class="modal-body">
+          <label>Photo Root Folder (holds Scanned Photos & Negatives)
+            <input type="text" id="setPhotoRoot" />
+          </label>
+          <label>Hot Folder (auto-imports scans from Plustek / VueScan)
+            <input type="text" id="setHotFolder" />
+          </label>
+          <label class="chk" style="margin: 8px 0;">
+            <input type="checkbox" id="setHotEnabled" /> Enable Hot-Folder Auto-Import
+          </label>
+          <label>Gemini API Key (optional, for ✨ AI Restore)
+            <input type="password" id="setGeminiKey" placeholder="AIza..." />
+          </label>
+
+          <div class="update-box">
+            <div>
+              <strong>App Updates</strong>
+              <div id="updateStatusMsg" class="muted">Version <span id="appVersion">0.1.0</span></div>
+            </div>
+            <div class="update-btns">
+              <button class="btn btn-secondary btn-sm" id="btnModalCheckUpdate">Check</button>
+              <button class="btn btn-primary btn-sm hidden" id="btnModalApplyUpdate">Update & Restart</button>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-ghost" id="btnCancelSettings">Cancel</button>
+          <button class="btn btn-primary" id="btnSaveSettings">Save Settings</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

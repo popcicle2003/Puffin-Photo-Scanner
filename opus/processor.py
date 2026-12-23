@@ -1,0 +1,454 @@
+"""Non-destructive image processing pipeline for OPUS."""
+
+from __future__ import annotations
+
+import io
+import re
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Optional, Tuple
+
+import cv2
+import numpy as np
+import piexif
+from PIL import Image
+
+
+@dataclass
+class EditParams:
+    auto_crop: bool = True
+    auto_deskew: bool = True
+    auto_color: bool = True
+    rotation_deg: int = 0  # 0, 90, 180, 270 clockwise
+    crop_margin_px: int = 6
+    dpi: int = 300
+
+
+def _estimate_border_color(bgr: np.ndarray) -> Tuple[np.ndarray, float]:
+    """Sample a thin border strip around the image to estimate scanner bed color."""
+    h, w = bgr.shape[:2]
+    strip = max(4, min(16, min(h, w) // 40))
+    samples = np.concatenate(
+        [
+            bgr[:strip, :].reshape(-1, 3),
+            bgr[-strip:, :].reshape(-1, 3),
+            bgr[:, :strip].reshape(-1, 3),
+            bgr[:, -strip:].reshape(-1, 3),
+        ],
+        axis=0,
+    )
+    median_color = np.median(samples, axis=0)
+    spread = float(np.mean(np.std(samples, axis=0)))
+    return median_color, spread
+
+
+def _find_photo_contour(bgr: np.ndarray) -> Optional[np.ndarray]:
+    """Find the largest contour representing the scanned photo on the scanner bed."""
+    h, w = bgr.shape[:2]
+    total_area = float(h * w)
+    if total_area < 1000:
+        return None
+
+    # Downscale for fast, noise-tolerant contour detection
+    scale = min(1.0, 900.0 / max(h, w))
+    small = cv2.resize(bgr, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_AREA)
+    lab = cv2.cvtColor(small, cv2.COLOR_BGR2LAB).astype(np.float32)
+
+    bg_bgr, spread = _estimate_border_color(small)
+    bg_lab = cv2.cvtColor(bg_bgr.reshape(1, 1, 3).astype(np.uint8), cv2.COLOR_BGR2LAB).astype(np.float32)[0, 0]
+
+    # Color distance from estimated scanner bed
+    dist = np.linalg.norm(lab - bg_lab, axis=2)
+    thresh_val = max(14.0, min(42.0, spread * 2.2 + 12.0))
+    mask = (dist > thresh_val).astype(np.uint8) * 255
+
+    # Clean up dust/speckles and close small gaps near white photo edges
+    kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (7, 7))
+    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel, iterations=2)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel, iterations=1)
+
+    contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    if not contours:
+        return None
+
+    largest = max(contours, key=cv2.contourArea)
+    area_ratio = cv2.contourArea(largest) / float(small.shape[0] * small.shape[1])
+
+    # Safety guard: ignore tiny specks or full-frame matches
+    if area_ratio < 0.15 or area_ratio > 0.985:
+        return None
+
+    # Scale contour back to original image coordinates
+    return (largest.astype(np.float32) / scale).astype(np.int32)
+
+
+def _deskew_and_crop(
+    bgr: np.ndarray,
+    do_crop: bool,
+    do_deskew: bool,
+    margin_px: int = 6,
+) -> np.ndarray:
+    """Detect photo boundary, optionally deskew slight tilts, and crop with safety margin."""
+    if not do_crop and not do_deskew:
+        return bgr
+
+    contour = _find_photo_contour(bgr)
+    if contour is None:
+        return bgr
+
+    h, w = bgr.shape[:2]
+    working = bgr
+
+    if do_deskew:
+        rect = cv2.minAreaRect(contour)
+        angle = rect[2]
+        # OpenCV minAreaRect angle normalization
+        if angle < -45:
+            angle += 90
+        elif angle > 45:
+            angle -= 90
+
+        # Only deskew realistic sheet-feed tilts (0.3 deg to 15 deg)
+        if 0.3 < abs(angle) < 15.0:
+            center = (w / 2.0, h / 2.0)
+            rot_mat = cv2.getRotationMatrix2D(center, angle, 1.0)
+            working = cv2.warpAffine(
+                working,
+                rot_mat,
+                (w, h),
+                flags=cv2.INTER_CUBIC,
+                borderMode=cv2.BORDER_REPLICATE,
+            )
+            if do_crop:
+                # Re-detect contour cleanly on the deskewed image
+                new_contour = _find_photo_contour(working)
+                if new_contour is not None:
+                    contour = new_contour
+
+    if do_crop:
+        x, y, cw, ch = cv2.boundingRect(contour)
+        x1 = max(0, x - margin_px)
+        y1 = max(0, y - margin_px)
+        x2 = min(working.shape[1], x + cw + margin_px)
+        y2 = min(working.shape[0], y + ch + margin_px)
+        if (x2 - x1) > 50 and (y2 - y1) > 50:
+            working = working[y1:y2, x1:x2]
+
+    return working
+
+
+def _auto_color_restore(bgr: np.ndarray) -> np.ndarray:
+    """Fast local fade recovery and color-cast neutralization for vintage prints."""
+    # 1. Gentle percentile white-balance / fade stretch per channel
+    balanced = np.empty_like(bgr, dtype=np.float32)
+    for c in range(3):
+        ch = bgr[:, :, c].astype(np.float32)
+        lo, hi = np.percentile(ch, (1.0, 99.0))
+        if hi - lo > 12.0:
+            stretched = np.clip((ch - lo) * (255.0 / (hi - lo)), 0, 255)
+            # Blend 65% corrected + 35% original to preserve natural skin/film warmth
+            balanced[:, :, c] = 0.65 * stretched + 0.35 * ch
+        else:
+            balanced[:, :, c] = ch
+    balanced_u8 = np.clip(balanced, 0, 255).astype(np.uint8)
+
+    # 2. Local contrast recovery on L-channel in LAB space
+    lab = cv2.cvtColor(balanced_u8, cv2.COLOR_BGR2LAB)
+    l_ch, a_ch, b_ch = cv2.split(lab)
+    clahe = cv2.createCLAHE(clipLimit=1.6, tileGridSize=(8, 8))
+    l_enhanced = clahe.apply(l_ch)
+    l_merged = cv2.addWeighted(l_enhanced, 0.55, l_ch, 0.45, 0)
+    out = cv2.cvtColor(cv2.merge((l_merged, a_ch, b_ch)), cv2.COLOR_LAB2BGR)
+
+    # 3. Subtle unsharp mask for crisp print texture
+    blurred = cv2.GaussianBlur(out, (0, 0), sigmaX=1.2)
+    sharpened = cv2.addWeighted(out, 1.15, blurred, -0.15, 0)
+    return sharpened
+
+
+def _rotate_clockwise(bgr: np.ndarray, deg: int) -> np.ndarray:
+    deg = deg % 360
+    if deg == 90:
+        return cv2.rotate(bgr, cv2.ROTATE_90_CLOCKWISE)
+    if deg == 180:
+        return cv2.rotate(bgr, cv2.ROTATE_180)
+    if deg == 270:
+        return cv2.rotate(bgr, cv2.ROTATE_90_COUNTERCLOCKWISE)
+    return bgr
+
+
+def process_image(source_path: Path, params: EditParams) -> Image.Image:
+    """Load raw negative image and apply non-destructive edits, returning a PIL Image."""
+    bgr = cv2.imread(str(source_path), cv2.IMREAD_COLOR)
+    if bgr is None:
+        raise ValueError(f"Could not read image: {source_path}")
+
+    # Apply rotation first or after? Rotating before crop/deskew matches user mental model
+    # when they rotate a sideways scan, or deskew+crop then rotate. Doing deskew+crop first
+    # keeps the scanner-bed edge detection accurate, then we apply user rotation.
+    bgr = _deskew_and_crop(
+        bgr,
+        do_crop=params.auto_crop,
+        do_deskew=params.auto_deskew,
+        margin_px=params.crop_margin_px,
+    )
+    bgr = _rotate_clockwise(bgr, params.rotation_deg)
+
+    if params.auto_color:
+        bgr = _auto_color_restore(bgr)
+
+    rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
+    return Image.fromarray(rgb)
+
+
+def parse_flexible_exif_date(date_str: str) -> Optional[str]:
+    """Convert YYYY, YYYY-MM, or YYYY-MM-DD into EXIF 'YYYY:MM:DD HH:MM:SS'."""
+    cleaned = date_str.strip()
+    if not cleaned:
+        return None
+    m_full = re.match(r"^(\d{4})[-/:](\d{1,2})[-/:](\d{1,2})$", cleaned)
+    if m_full:
+        y, m, d = int(m_full.group(1)), int(m_full.group(2)), int(m_full.group(3))
+        return f"{y:04d}:{m:02d}:{d:02d} 12:00:00"
+
+    m_ym = re.match(r"^(\d{4})[-/:](\d{1,2})$", cleaned)
+    if m_ym:
+        y, m = int(m_ym.group(1)), int(m_ym.group(2))
+        return f"{y:04d}:{m:02d}:01 12:00:00"
+
+    m_y = re.match(r"^(\d{4})$", cleaned)
+    if m_y:
+        y = int(m_y.group(1))
+        return f"{y:04d}:01:01 12:00:00"
+
+    return None
+
+
+_MONTHS = {
+    "jan": 1, "january": 1,
+    "feb": 2, "february": 2,
+    "mar": 3, "march": 3,
+    "apr": 4, "april": 4,
+    "may": 5,
+    "jun": 6, "june": 6,
+    "jul": 7, "july": 7,
+    "aug": 8, "august": 8,
+    "sep": 9, "sept": 9, "september": 9,
+    "oct": 10, "october": 10,
+    "nov": 11, "november": 11,
+    "dec": 12, "december": 12,
+}
+
+
+_SEASONS = {
+    "winter": 1,
+    "spring": 4,
+    "summer": 7,
+    "fall": 10,
+    "autumn": 10,
+}
+
+_HOLIDAYS = {
+    "christmas": (12, 25),
+    "xmas": (12, 25),
+    "halloween": (10, 31),
+    "thanksgiving": (11, 24),
+    "new year": (1, 1),
+    "valentines": (2, 14),
+    "valentine": (2, 14),
+    "4th of july": (7, 4),
+    "fourth of july": (7, 4),
+}
+
+
+def parse_natural_date(text: str) -> Optional[str]:
+    """Extract YYYY-MM-DD, YYYY-MM, or YYYY from natural text like 'March 1990 - Beach'."""
+    s = text.strip()
+    if not s:
+        return None
+
+    # 1. Explicit ISO YYYY-MM-DD or YYYY-MM
+    m_iso = re.search(r"\b(19\d{2}|20\d{2})[-/](\d{1,2})(?:[-/](\d{1,2}))?\b", s)
+    if m_iso:
+        y, m = int(m_iso.group(1)), int(m_iso.group(2))
+        if 1 <= m <= 12:
+            if m_iso.group(3):
+                d = int(m_iso.group(3))
+                if 1 <= d <= 31:
+                    return f"{y:04d}-{m:02d}-{d:02d}"
+            return f"{y:04d}-{m:02d}"
+
+    # 2. US numeric MM/DD/YYYY
+    m_us = re.search(r"\b(\d{1,2})/(\d{1,2})/(19\d{2}|20\d{2})\b", s)
+    if m_us:
+        m, d, y = int(m_us.group(1)), int(m_us.group(2)), int(m_us.group(3))
+        if 1 <= m <= 12 and 1 <= d <= 31:
+            return f"{y:04d}-{m:02d}-{d:02d}"
+
+    # 3. Month name + optional day + 4-digit or '2-digit year (e.g. "March 1990", "July 4, 1992", "Dec '94")
+    month_pat = "|".join(_MONTHS.keys())
+    m_word = re.search(
+        rf"\b({month_pat})\.?\s+(?:of\s+)?(?:(\d{{1,2}})(?:st|nd|rd|th)?,?\s+)?(?:'(\d{{2}})|(\d{{4}}))\b",
+        s,
+        re.IGNORECASE,
+    )
+    if m_word:
+        mon = _MONTHS[m_word.group(1).lower()]
+        day = int(m_word.group(2)) if m_word.group(2) else None
+        if m_word.group(4):
+            yr = int(m_word.group(4))
+        else:
+            yr2 = int(m_word.group(3))
+            yr = 1900 + yr2 if yr2 >= 30 else 2000 + yr2
+        if day and 1 <= day <= 31:
+            return f"{yr:04d}-{mon:02d}-{day:02d}"
+        return f"{yr:04d}-{mon:02d}"
+
+    # 4. Holiday + year (e.g. "Christmas 1991", "Halloween '93")
+    hol_pat = "|".join(_HOLIDAYS.keys())
+    m_hol = re.search(
+        rf"\b({hol_pat})\s+(?:of\s+)?(?:'(\d{{2}})|(\d{{4}}))\b",
+        s,
+        re.IGNORECASE,
+    )
+    if m_hol:
+        mon, day = _HOLIDAYS[m_hol.group(1).lower()]
+        yr = int(m_hol.group(3)) if m_hol.group(3) else (1900 + int(m_hol.group(2)) if int(m_hol.group(2)) >= 30 else 2000 + int(m_hol.group(2)))
+        return f"{yr:04d}-{mon:02d}-{day:02d}"
+
+    # 5. Season + year (e.g. "summer of 1990", "Fall '92")
+    season_pat = "|".join(_SEASONS.keys())
+    m_sea = re.search(
+        rf"\b({season_pat})\s+(?:of\s+)?(?:'(\d{{2}})|(\d{{4}}))\b",
+        s,
+        re.IGNORECASE,
+    )
+    if m_sea:
+        mon = _SEASONS[m_sea.group(1).lower()]
+        yr = int(m_sea.group(3)) if m_sea.group(3) else (1900 + int(m_sea.group(2)) if int(m_sea.group(2)) >= 30 else 2000 + int(m_sea.group(2)))
+        return f"{yr:04d}-{mon:02d}"
+
+    # 6. Standalone 4-digit year (1900-2099) or '90s shorthand
+    m_yr4 = re.search(r"\b(19\d{2}|20\d{2})\b", s)
+    if m_yr4:
+        return m_yr4.group(1)
+
+    m_yr2 = re.search(r"'(\d{2})\b", s)
+    if m_yr2:
+        yr2 = int(m_yr2.group(1))
+        return str(1900 + yr2 if yr2 >= 30 else 2000 + yr2)
+
+    return None
+
+
+def check_date_consistency(date_taken: str, fuzzy_date: str, description: str) -> dict:
+    """Compare date_taken with dates/seasons/holidays mentioned in description or fuzzy_date."""
+    combined = f"{fuzzy_date} {description}".strip()
+    if not combined:
+        return {"status": "ok", "suggested_date": None, "reason": ""}
+
+    suggested = parse_natural_date(combined)
+    current = (date_taken or "").strip()
+
+    if not suggested:
+        return {"status": "ok", "suggested_date": None, "reason": ""}
+
+    if not current:
+        return {
+            "status": "suggestion",
+            "suggested_date": suggested,
+            "reason": f"Note mentions '{suggested}' — set EXIF date to {suggested}?",
+        }
+
+    # If note gives a more specific date (e.g. 1990-07 vs 1990) or a different year/month
+    if suggested != current:
+        # More specific in same year (e.g. current='1990', suggested='1990-07')
+        if suggested.startswith(current + "-"):
+            return {
+                "status": "suggestion",
+                "suggested_date": suggested,
+                "reason": f"Note is more specific ({suggested}) than current date ({current}). Update EXIF to {suggested}?",
+            }
+        # Different year or month
+        if not current.startswith(suggested):
+            return {
+                "status": "mismatch",
+                "suggested_date": suggested,
+                "reason": f"Note mentions {suggested}, which differs from EXIF date {current}.",
+            }
+
+    return {"status": "ok", "suggested_date": None, "reason": ""}
+
+
+def build_exif_bytes(
+    date_taken: str = "",
+    description: str = "",
+    fuzzy_date: str = "",
+    location: str = "",
+    keywords: str = "",
+    dpi: int = 300,
+) -> bytes:
+    """Build EXIF payload with DateTimeOriginal, ImageDescription, UserComment, Keywords, and DPI."""
+    zeroth_ifd = {
+        piexif.ImageIFD.Software: b"OPUS Photo Scanner",
+        piexif.ImageIFD.XResolution: (dpi, 1),
+        piexif.ImageIFD.YResolution: (dpi, 1),
+        piexif.ImageIFD.ResolutionUnit: 2,  # inches
+    }
+    exif_ifd = {}
+
+    exif_date = parse_flexible_exif_date(date_taken)
+    if exif_date:
+        dt_bytes = exif_date.encode("ascii")
+        zeroth_ifd[piexif.ImageIFD.DateTime] = dt_bytes
+        exif_ifd[piexif.ExifIFD.DateTimeOriginal] = dt_bytes
+        exif_ifd[piexif.ExifIFD.DateTimeDigitized] = dt_bytes
+
+    note_parts = []
+    if fuzzy_date.strip():
+        note_parts.append(f"Date: {fuzzy_date.strip()}")
+    if location.strip():
+        note_parts.append(f"Location: {location.strip()}")
+    if description.strip():
+        note_parts.append(description.strip())
+    if keywords.strip():
+        note_parts.append(f"Keywords: {keywords.strip()}")
+    full_note = " | ".join(note_parts)
+
+    if full_note:
+        zeroth_ifd[piexif.ImageIFD.ImageDescription] = full_note.encode("utf-8", errors="replace")
+        exif_ifd[piexif.ExifIFD.UserComment] = b"ASCII\x00\x00\x00" + full_note.encode(
+            "ascii", errors="replace"
+        )
+
+    if keywords.strip():
+        # XPKeywords (0x9c9e) expects UTF-16LE null-terminated bytes
+        kw_clean = "; ".join([k.strip() for k in keywords.split(",") if k.strip()])
+        zeroth_ifd[piexif.ImageIFD.XPKeywords] = kw_clean.encode("utf-16le") + b"\x00\x00"
+
+    exif_dict = {"0th": zeroth_ifd, "Exif": exif_ifd, "GPS": {}, "1st": {}, "thumbnail": None}
+    return piexif.dump(exif_dict)
+
+
+def render_jpeg_bytes(
+    pil_img: Image.Image,
+    date_taken: str = "",
+    description: str = "",
+    fuzzy_date: str = "",
+    location: str = "",
+    keywords: str = "",
+    dpi: int = 300,
+    quality: int = 94,
+) -> bytes:
+    """Encode PIL Image to JPEG bytes with EXIF metadata and DPI."""
+    buf = io.BytesIO()
+    exif_bytes = build_exif_bytes(
+        date_taken=date_taken,
+        description=description,
+        fuzzy_date=fuzzy_date,
+        location=location,
+        keywords=keywords,
+        dpi=dpi,
+    )
+    pil_img.save(buf, format="JPEG", quality=quality, dpi=(dpi, dpi), exif=exif_bytes)
+    return buf.getvalue()
