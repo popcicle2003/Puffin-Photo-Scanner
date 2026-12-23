@@ -34,7 +34,9 @@ class QueueItem:
     keywords: str = ""
     params: EditParams = field(default_factory=EditParams)
     restored_path: Optional[str] = None
-    source_kind: str = "hot_folder"  # hot_folder | upload | simulator | usb
+    source_kind: str = "hot_folder"  # hot_folder | upload | simulator | usb | history
+    replacing_live_path: Optional[str] = None
+    existing_neg_path: Optional[str] = None
 
 
 class ScanQueue:

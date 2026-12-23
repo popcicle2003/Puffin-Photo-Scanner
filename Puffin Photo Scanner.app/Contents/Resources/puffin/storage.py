@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
 import time
 import uuid
+from dataclasses import asdict
 from pathlib import Path
-from typing import List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from PIL import Image
 
@@ -143,3 +145,87 @@ def list_dividers(photo_root: Path, box_name: str) -> List[str]:
     if not box_dir.exists():
         return []
     return sorted([p.name for p in box_dir.iterdir() if p.is_dir() and not p.name.startswith(".")])
+
+
+def _history_file(photo_root: Path) -> Path:
+    return photo_root / ".puffin_history.json"
+
+
+def load_history(photo_root: Path, limit: int = 60) -> List[Dict]:
+    hf = _history_file(photo_root)
+    if not hf.exists():
+        return []
+    try:
+        items = json.loads(hf.read_text(encoding="utf-8"))
+        # Filter out entries whose files were manually deleted
+        valid = [i for i in items if Path(i.get("live_path", "")).exists()]
+        return valid[:limit]
+    except Exception:
+        return []
+
+
+def record_history(
+    photo_root: Path,
+    live_path: Path,
+    neg_path: Path,
+    box_name: str,
+    divider_name: str,
+    date_taken: str,
+    fuzzy_date: str,
+    location: str,
+    keywords: str,
+    description: str,
+    params: EditParams,
+) -> Dict:
+    hf = _history_file(photo_root)
+    items = load_history(photo_root, limit=200)
+    entry = {
+        "id": uuid.uuid4().hex[:10],
+        "saved_at": time.time(),
+        "live_path": str(live_path),
+        "neg_path": str(neg_path),
+        "filename": live_path.name,
+        "box_name": box_name,
+        "divider_name": divider_name,
+        "date_taken": date_taken,
+        "fuzzy_date": fuzzy_date,
+        "location": location,
+        "keywords": keywords,
+        "description": description,
+        "params": asdict(params),
+    }
+    # Replace existing entry if re-editing the same live_path
+    items = [i for i in items if i.get("live_path") != str(live_path)]
+    items.insert(0, entry)
+    hf.write_text(json.dumps(items[:200], indent=2), encoding="utf-8")
+    return entry
+
+
+def re_render_existing_live(
+    neg_source: Path,
+    live_target: Path,
+    params: EditParams,
+    date_taken: str = "",
+    description: str = "",
+    fuzzy_date: str = "",
+    location: str = "",
+    keywords: str = "",
+    restored_override_path: Optional[Path] = None,
+) -> None:
+    """Re-render an already-saved live JPEG in place from its untouched archival negative."""
+    if restored_override_path and restored_override_path.exists():
+        pil_img = Image.open(restored_override_path).convert("RGB")
+    else:
+        pil_img = process_image(neg_source, params)
+
+    jpeg_bytes = render_jpeg_bytes(
+        pil_img=pil_img,
+        date_taken=date_taken,
+        description=description,
+        fuzzy_date=fuzzy_date,
+        location=location,
+        keywords=keywords,
+        dpi=params.dpi,
+    )
+    live_target.parent.mkdir(parents=True, exist_ok=True)
+    live_target.write_bytes(jpeg_bytes)

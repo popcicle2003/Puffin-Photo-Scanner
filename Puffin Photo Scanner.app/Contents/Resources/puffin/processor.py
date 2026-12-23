@@ -222,42 +222,67 @@ def _rotate_clockwise(bgr: np.ndarray, deg: int) -> np.ndarray:
 
 
 def _auto_orient_90(bgr: np.ndarray) -> np.ndarray:
-    """Detect upright orientation (0/90/180/270) using macOS CoreImage face detection."""
-    try:
-        import Foundation
-        import Quartz
-    except ImportError:
-        return bgr
-
+    """Detect upright orientation (0/90/180/270) via CoreImage faces + sky/brightness fallback."""
     h, w = bgr.shape[:2]
     scale = min(1.0, 900.0 / max(h, w))
     small = cv2.resize(bgr, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_AREA)
 
-    detector = Quartz.CIDetector.detectorOfType_context_options_(
-        Quartz.CIDetectorTypeFace,
-        None,
-        {Quartz.CIDetectorAccuracy: Quartz.CIDetectorAccuracyHigh},
-    )
+    # Boost local contrast on the analysis copy so faded 90s prints are easier to read
+    lab = cv2.cvtColor(small, cv2.COLOR_BGR2LAB)
+    l_ch, a_ch, b_ch = cv2.split(lab)
+    l_eq = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8)).apply(l_ch)
+    enhanced = cv2.cvtColor(cv2.merge((l_eq, a_ch, b_ch)), cv2.COLOR_LAB2BGR)
 
-    best_deg = 0
-    best_count = 0
-    for deg in (0, 90, 180, 270):
-        cand = _rotate_clockwise(small, deg)
-        ok, buf = cv2.imencode(".jpg", cand)
-        if not ok:
-            continue
-        ns_data = Foundation.NSData.dataWithBytes_length_(buf.tobytes(), len(buf))
-        ci_img = Quartz.CIImage.imageWithData_(ns_data)
-        if ci_img is None:
-            continue
-        faces = detector.featuresInImage_(ci_img)
-        count = len(faces) if faces else 0
-        if count > best_count:
-            best_count = count
-            best_deg = deg
+    try:
+        import Foundation
+        import Quartz
 
-    if best_deg != 0 and best_count > 0:
-        return _rotate_clockwise(bgr, best_deg)
+        detector = Quartz.CIDetector.detectorOfType_context_options_(
+            Quartz.CIDetectorTypeFace,
+            None,
+            {Quartz.CIDetectorAccuracy: Quartz.CIDetectorAccuracyHigh},
+        )
+        best_deg = 0
+        best_count = 0
+        for deg in (0, 90, 180, 270):
+            cand = _rotate_clockwise(enhanced, deg)
+            ok, buf = cv2.imencode(".jpg", cand)
+            if not ok:
+                continue
+            ns_data = Foundation.NSData.dataWithBytes_length_(buf.tobytes(), len(buf))
+            ci_img = Quartz.CIImage.imageWithData_(ns_data)
+            if ci_img is None:
+                continue
+            faces = detector.featuresInImage_(ci_img)
+            count = len(faces) if faces else 0
+            if count > best_count:
+                best_count = count
+                best_deg = deg
+
+        if best_count > 0:
+            return _rotate_clockwise(bgr, best_deg) if best_deg != 0 else bgr
+    except Exception:
+        pass
+
+    # Fallback when no faces are detected: top-vs-bottom / left-vs-right sky brightness
+    gray = cv2.cvtColor(enhanced, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    sh, sw = gray.shape
+    band_h, band_w = max(10, sh // 4), max(10, sw // 4)
+    top_m = float(np.mean(gray[:band_h, :]))
+    bot_m = float(np.mean(gray[-band_h:, :]))
+    left_m = float(np.mean(gray[:, :band_w]))
+    right_m = float(np.mean(gray[:, -band_w:]))
+
+    vert_diff = top_m - bot_m
+    horiz_diff = left_m - right_m
+
+    if abs(horiz_diff) > abs(vert_diff) + 14.0 and abs(horiz_diff) > 18.0:
+        # Brighter on left -> rotate 90 deg CW so left becomes top; brighter on right -> 270 deg CW
+        return _rotate_clockwise(bgr, 90 if horiz_diff > 0 else 270)
+    if vert_diff < -22.0:
+        # Much brighter at bottom than top -> upside down
+        return _rotate_clockwise(bgr, 180)
+
     return bgr
 
 

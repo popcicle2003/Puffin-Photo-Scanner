@@ -2,6 +2,7 @@ const state = {
   data: null,
   selectedId: null,
   showRaw: false,
+  filmstripTab: "queue", // "queue" | "history"
   previewBust: Date.now(),
 };
 
@@ -74,13 +75,14 @@ function render() {
 
   // Queue & Editor
   const queue = d.queue || [];
+  const history = d.history || [];
   const item = getSelectedItem();
   state.selectedId = item ? item.id : null;
 
   $("emptyState").classList.toggle("hidden", !!item);
   $("proEditor").classList.toggle("hidden", !item || momMode);
   $("momEditor").classList.toggle("hidden", !item || !momMode);
-  $("filmstrip").classList.toggle("hidden", queue.length === 0);
+  $("filmstrip").classList.toggle("hidden", queue.length === 0 && history.length === 0);
 
   if (item) {
     const previewUrl = `/api/queue/${item.id}/preview?raw=${state.showRaw}&t=${state.previewBust}`;
@@ -132,24 +134,49 @@ function render() {
     }
   }
 
-  // Filmstrip
-  $("queueCount").textContent = `${queue.length} in queue`;
-  $("filmstripItems").innerHTML = queue
-    .map(
-      (q) => `
-      <div class="thumb ${q.id === state.selectedId ? "active" : ""}" data-id="${q.id}">
-        <img src="/api/queue/${q.id}/preview?t=${state.previewBust}" alt="${q.original_name}" />
-      </div>`
-    )
-    .join("");
+  // Filmstrip (Queue or Saved History)
+  $("queueCountNum").textContent = String(queue.length);
+  $("historyCountNum").textContent = String(history.length);
+  $("tabQueue").classList.toggle("active", state.filmstripTab === "queue");
+  $("tabHistory").classList.toggle("active", state.filmstripTab === "history");
 
-  document.querySelectorAll(".thumb").forEach((el) => {
-    el.onclick = () => {
-      state.selectedId = el.dataset.id;
-      state.showRaw = false;
-      render();
-    };
-  });
+  if (state.filmstripTab === "queue") {
+    $("filmstripItems").innerHTML = queue
+      .map(
+        (q) => `
+        <div class="thumb ${q.id === state.selectedId ? "active" : ""}" data-id="${q.id}" title="${q.original_name}">
+          <img src="/api/queue/${q.id}/preview?t=${state.previewBust}" alt="${q.original_name}" />
+        </div>`
+      )
+      .join("");
+    document.querySelectorAll(".thumb").forEach((el) => {
+      el.onclick = () => {
+        state.selectedId = el.dataset.id;
+        state.showRaw = false;
+        render();
+      };
+    });
+  } else {
+    $("filmstripItems").innerHTML = history
+      .map(
+        (h) => `
+        <div class="thumb" data-hist-id="${h.id}" title="Click to re-edit: ${h.filename}">
+          <img src="/api/history/${h.id}/image" alt="${h.filename}" />
+        </div>`
+      )
+      .join("");
+    document.querySelectorAll(".thumb[data-hist-id]").forEach((el) => {
+      el.onclick = async () => {
+        const res = await api(`/api/history/${el.dataset.histId}/reedit`, { method: "POST" });
+        state.selectedId = res.item.id;
+        state.filmstripTab = "queue";
+        state.showRaw = false;
+        state.previewBust = Date.now();
+        await refreshState();
+        showToast("Loaded from Saved History (editing from untouched negative)");
+      };
+    });
+  }
 }
 
 async function refreshState() {
@@ -347,6 +374,9 @@ function initApp() {
   $("stickyColor").onchange = (e) => saveConfigPatch({ auto_color: e.target.checked });
   $("stickyDescribe").onchange = (e) => saveConfigPatch({ auto_describe: e.target.checked });
   $("momModeToggle").onchange = (e) => saveConfigPatch({ mom_mode: e.target.checked });
+
+  $("tabQueue").onclick = () => { state.filmstripTab = "queue"; render(); };
+  $("tabHistory").onclick = () => { state.filmstripTab = "history"; render(); };
 
   // Simulators, AirScan & Uploads
   $("btnRefreshScanners").onclick = refreshNetworkScanners;

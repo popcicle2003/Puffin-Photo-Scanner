@@ -32,7 +32,14 @@ from puffin.scanner import (
     detect_plustek_z300,
     generate_simulated_scan,
 )
-from puffin.storage import list_boxes, list_dividers, save_scan_pair
+from puffin.storage import (
+    list_boxes,
+    list_dividers,
+    load_history,
+    re_render_existing_live,
+    record_history,
+    save_scan_pair,
+)
 from puffin.updater import apply_update, check_for_updates
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -159,6 +166,7 @@ async def get_state() -> dict:
         "config": cfg_dict,
         "scanner": detect_plustek_z300(),
         "queue": [_serialize_item(i) for i in queue.list_items()],
+        "history": load_history(root, limit=60),
         "boxes": list_boxes(root),
         "dividers": list_dividers(root, config.session.box_name),
     }
@@ -468,19 +476,50 @@ async def accept_item(item_id: str) -> dict:
     if not item:
         raise HTTPException(status_code=404, detail="Queue item not found")
 
+    root = Path(config.photo_root_dir)
     restored = Path(item.restored_path) if item.restored_path else None
-    live_path, neg_path = save_scan_pair(
-        raw_source=Path(item.source_path),
-        photo_root=Path(config.photo_root_dir),
+
+    if item.replacing_live_path and item.existing_neg_path:
+        live_path = Path(item.replacing_live_path)
+        neg_path = Path(item.existing_neg_path)
+        re_render_existing_live(
+            neg_source=neg_path,
+            live_target=live_path,
+            params=item.params,
+            date_taken=item.date_taken,
+            description=item.description,
+            fuzzy_date=item.fuzzy_date,
+            location=item.location,
+            keywords=item.keywords,
+            restored_override_path=restored,
+        )
+    else:
+        live_path, neg_path = save_scan_pair(
+            raw_source=Path(item.source_path),
+            photo_root=root,
+            box_name=item.box_name,
+            divider_name=item.divider_name,
+            params=item.params,
+            date_taken=item.date_taken,
+            description=item.description,
+            fuzzy_date=item.fuzzy_date,
+            location=item.location,
+            keywords=item.keywords,
+            restored_override_path=restored,
+        )
+
+    record_history(
+        photo_root=root,
+        live_path=live_path,
+        neg_path=neg_path,
         box_name=item.box_name,
         divider_name=item.divider_name,
-        params=item.params,
         date_taken=item.date_taken,
-        description=item.description,
         fuzzy_date=item.fuzzy_date,
         location=item.location,
         keywords=item.keywords,
-        restored_override_path=restored,
+        description=item.description,
+        params=item.params,
     )
     queue.remove(item_id)
     return {
@@ -488,6 +527,55 @@ async def accept_item(item_id: str) -> dict:
         "live_path": str(live_path),
         "negative_path": str(neg_path),
     }
+
+
+@app.get("/api/history/{hist_id}/image")
+async def history_image(hist_id: str) -> Response:
+    root = Path(config.photo_root_dir)
+    for h in load_history(root, limit=200):
+        if h["id"] == hist_id:
+            p = Path(h["live_path"])
+            if p.exists():
+                return Response(content=p.read_bytes(), media_type="image/jpeg")
+    raise HTTPException(status_code=404, detail="History item not found")
+
+
+@app.post("/api/history/{hist_id}/reedit")
+async def history_reedit(hist_id: str) -> dict:
+    root = Path(config.photo_root_dir)
+    entry = next((h for h in load_history(root, limit=200) if h["id"] == hist_id), None)
+    if not entry:
+        raise HTTPException(status_code=404, detail="History item not found")
+
+    neg = Path(entry.get("neg_path", ""))
+    src = neg if neg.exists() else Path(entry["live_path"])
+    p_raw = entry.get("params", {})
+    params = EditParams(
+        auto_crop=bool(p_raw.get("auto_crop", True)),
+        auto_deskew=bool(p_raw.get("auto_deskew", True)),
+        auto_rotate=bool(p_raw.get("auto_rotate", True)),
+        auto_color=bool(p_raw.get("auto_color", True)),
+        rotation_deg=int(p_raw.get("rotation_deg", 0)),
+        crop_margin_px=int(p_raw.get("crop_margin_px", 6)),
+        dpi=int(p_raw.get("dpi", 300)),
+    )
+    item = queue.add_file(
+        file_path=src,
+        box_name=entry.get("box_name", config.session.box_name),
+        divider_name=entry.get("divider_name", ""),
+        date_taken=entry.get("date_taken", ""),
+        fuzzy_date=entry.get("fuzzy_date", ""),
+        defaults=params,
+        location=entry.get("location", ""),
+        keywords=entry.get("keywords", ""),
+        source_kind="history",
+        move_file=False,
+    )
+    item.params.rotation_deg = params.rotation_deg
+    item.description = entry.get("description", "")
+    item.replacing_live_path = entry["live_path"]
+    item.existing_neg_path = str(neg) if neg.exists() else None
+    return {"item": _serialize_item(item)}
 
 
 @app.delete("/api/queue/{item_id}")
