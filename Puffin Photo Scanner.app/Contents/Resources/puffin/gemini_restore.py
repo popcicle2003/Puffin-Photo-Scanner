@@ -7,14 +7,16 @@ import io
 import json
 from pathlib import Path
 
+import cv2
 import httpx
+import numpy as np
 from PIL import Image
 
 RESTORE_PROMPT = (
     "Restore this vintage scanned photograph. Remove dust, scratches, creases, stains, "
-    "and severe color fading. Recover natural, balanced colors and crisp detail while "
-    "strictly preserving the original people, faces, expressions, clothing, and composition. "
-    "Do not invent new objects or alter anyone's identity."
+    "light leaks, and color fading. Recover rich, vibrant, natural colors and crisp, smooth "
+    "photographic detail without adding any film grain, noise, or pixelation. Strictly preserve "
+    "the original people, faces, expressions, clothing, and composition."
 )
 
 
@@ -64,8 +66,21 @@ async def restore_photo_with_gemini(
             inline = part.get("inlineData") or part.get("inline_data")
             if inline and inline.get("data"):
                 raw_bytes = base64.b64decode(inline["data"])
-                target = output_path or Path("/tmp/opus_restored.png")
-                target.write_bytes(raw_bytes)
+                restored = Image.open(io.BytesIO(raw_bytes)).convert("RGB")
+                # Match original resolution if Gemini downsized, then denoise & boost vibrancy
+                if restored.size != pil_img.size:
+                    restored = restored.resize(pil_img.size, Image.Resampling.LANCZOS)
+
+                bgr = cv2.cvtColor(np.array(restored), cv2.COLOR_RGB2BGR)
+                bgr = cv2.fastNlMeansDenoisingColored(bgr, None, 4, 4, 7, 21)
+                hsv = cv2.cvtColor(bgr, cv2.COLOR_BGR2HSV).astype(np.float32)
+                hsv[:, :, 1] = np.clip(hsv[:, :, 1] * 1.15, 0, 255)
+                hsv[:, :, 2] = np.clip(hsv[:, :, 2] * 1.03, 0, 255)
+                bgr = cv2.cvtColor(hsv.astype(np.uint8), cv2.COLOR_HSV2BGR)
+
+                final_img = Image.fromarray(cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB))
+                target = output_path or Path("/tmp/puffin_restored.png")
+                final_img.save(target, format="PNG")
                 return target
 
     raise RuntimeError("Gemini did not return a restored image in the response.")

@@ -192,6 +192,7 @@ async def scan_escl_platen(
     </pwg:ScanRegion>
   </pwg:ScanRegions>
   <pwg:InputSource>Platen</pwg:InputSource>
+  <scan:Intent>Photo</scan:Intent>
   <pwg:DocumentFormat>image/jpeg</pwg:DocumentFormat>
   <scan:ColorMode>RGB24</scan:ColorMode>
   <scan:XResolution>{dpi}</scan:XResolution>
