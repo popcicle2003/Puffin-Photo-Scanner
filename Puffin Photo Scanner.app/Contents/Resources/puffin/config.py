@@ -9,7 +9,27 @@ from typing import Optional
 
 DEFAULT_ROOT_DIR = Path.home() / "Pictures" / "Puffin Photos"
 DEFAULT_HOT_FOLDER = Path.home() / "Pictures" / "Puffin Inbox"
-CONFIG_PATH = Path(__file__).resolve().parent.parent / "puffin_config.json"
+
+
+def get_app_support_dir() -> Path:
+    """Return persistent user data dir outside the .app bundle so updates never wipe settings."""
+    mac_dir = Path.home() / "Library" / "Application Support" / "Puffin Photo Scanner"
+    try:
+        mac_dir.mkdir(parents=True, exist_ok=True)
+        # Verify writable (e.g. outside sandbox)
+        probe = mac_dir / ".write_test"
+        probe.touch()
+        probe.unlink(missing_ok=True)
+        return mac_dir
+    except Exception:
+        fallback = Path(__file__).resolve().parent.parent / ".puffin_data"
+        fallback.mkdir(parents=True, exist_ok=True)
+        return fallback
+
+
+APP_SUPPORT_DIR = get_app_support_dir()
+CONFIG_PATH = APP_SUPPORT_DIR / "config.json"
+LEGACY_CONFIG_PATH = Path(__file__).resolve().parent.parent / "puffin_config.json"
 
 
 @dataclass
@@ -62,6 +82,12 @@ class AppConfig:
 
 def load_config(path: Optional[Path] = None) -> AppConfig:
     target = path or CONFIG_PATH
+    if not target.exists() and LEGACY_CONFIG_PATH.exists():
+        # Migrate legacy in-bundle config once
+        try:
+            target.write_text(LEGACY_CONFIG_PATH.read_text(encoding="utf-8"), encoding="utf-8")
+        except OSError:
+            pass
     if not target.exists():
         cfg = AppConfig()
         cfg.ensure_directories()

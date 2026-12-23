@@ -139,6 +139,7 @@ function render() {
   $("historyCountNum").textContent = String(history.length);
   $("tabQueue").classList.toggle("active", state.filmstripTab === "queue");
   $("tabHistory").classList.toggle("active", state.filmstripTab === "history");
+  $("historySearch").classList.toggle("hidden", state.filmstripTab !== "history");
 
   if (state.filmstripTab === "queue") {
     $("filmstripItems").innerHTML = queue
@@ -235,6 +236,15 @@ async function runAirScan() {
     showToast("No Wi-Fi AirScan scanner selected — click ↻ to search again", 3500);
     return;
   }
+  const btn = $("btnAirScan");
+  const momBtn = $("btnMomAirScan");
+  if (btn.disabled) return;
+  btn.disabled = true;
+  momBtn.disabled = true;
+  btn.blur();
+  momBtn.blur();
+  const prevText = btn.textContent;
+  btn.textContent = "Scanning...";
   showToast("Scanning from Wi-Fi scanner...", 8000);
   try {
     const res = await api("/api/scan/network", {
@@ -254,6 +264,10 @@ async function runAirScan() {
     showToast(`Scanned ${res.added.length} photo(s)!`);
   } catch (e) {
     showToast(`Scan failed: ${e.message}`, 4500);
+  } finally {
+    btn.disabled = false;
+    momBtn.disabled = false;
+    btn.textContent = prevText;
   }
 }
 
@@ -377,6 +391,14 @@ function initApp() {
 
   $("tabQueue").onclick = () => { state.filmstripTab = "queue"; render(); };
   $("tabHistory").onclick = () => { state.filmstripTab = "history"; render(); };
+  $("historySearch").oninput = async (e) => {
+    const q = e.target.value;
+    const res = await api(`/api/history?search=${encodeURIComponent(q)}`);
+    if (state.data) {
+      state.data.history = res.history || [];
+      render();
+    }
+  };
 
   // Simulators, AirScan & Uploads
   $("btnRefreshScanners").onclick = refreshNetworkScanners;

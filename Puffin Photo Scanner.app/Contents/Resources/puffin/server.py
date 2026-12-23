@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import os
 import signal
+import time
 from dataclasses import asdict
 from pathlib import Path
 from typing import List, Optional
@@ -17,6 +18,7 @@ from pydantic import BaseModel
 from puffin import __version__
 from puffin.airscan import discover_escl_scanners, scan_escl_platen
 from puffin.config import AppConfig, load_config, save_config
+from puffin.db import get_scan, init_db, query_scans, sync_existing_library, upsert_scan
 from puffin.gemini_restore import describe_photo_with_gemini, restore_photo_with_gemini
 from puffin.processor import (
     EditParams,
@@ -35,9 +37,7 @@ from puffin.scanner import (
 from puffin.storage import (
     list_boxes,
     list_dividers,
-    load_history,
     re_render_existing_live,
-    record_history,
     save_scan_pair,
 )
 from puffin.updater import apply_update, check_for_updates
@@ -50,6 +50,8 @@ app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 config: AppConfig = load_config()
 queue = ScanQueue()
 _sim_counter = 0
+_airscan_lock = asyncio.Lock()
+_usb_cache = {"ts": 0.0, "data": {"connected": False, "model": None, "mode": "Hot-Folder + AirScan"}}
 
 
 class ConfigUpdate(BaseModel):
@@ -125,6 +127,8 @@ async def _hot_folder_loop() -> None:
 
 @app.on_event("startup")
 async def on_startup() -> None:
+    init_db()
+    sync_existing_library(Path(config.photo_root_dir))
     asyncio.create_task(_hot_folder_loop())
 
 
@@ -161,12 +165,17 @@ async def get_state() -> dict:
     cfg_dict["gemini_api_key"] = "••••" + config.gemini_api_key[-4:] if has_key else ""
     cfg_dict["has_gemini_key"] = has_key
 
+    now = time.time()
+    if now - _usb_cache["ts"] > 10.0:
+        _usb_cache["data"] = detect_plustek_z300()
+        _usb_cache["ts"] = now
+
     return {
         "version": __version__,
         "config": cfg_dict,
-        "scanner": detect_plustek_z300(),
+        "scanner": _usb_cache["data"],
         "queue": [_serialize_item(i) for i in queue.list_items()],
-        "history": load_history(root, limit=60),
+        "history": query_scans(limit=120),
         "boxes": list_boxes(root),
         "dividers": list_dividers(root, config.session.box_name),
     }
@@ -261,15 +270,18 @@ async def list_network_scanners() -> dict:
 
 @app.post("/api/scan/network")
 async def scan_from_network(body: NetworkScanRequest) -> dict:
+    if _airscan_lock.locked():
+        raise HTTPException(status_code=429, detail="A scan is already in progress. Please wait.")
     dpi = body.dpi or config.processing.dpi
-    try:
-        raw_path = await scan_escl_platen(
-            base_url=body.base_url,
-            staging_dir=STAGING_DIR,
-            dpi=dpi,
-        )
-    except Exception as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
+    async with _airscan_lock:
+        try:
+            raw_path = await scan_escl_platen(
+                base_url=body.base_url,
+                staging_dir=STAGING_DIR,
+                dpi=dpi,
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
 
     parts = split_flatbed_scan(raw_path, STAGING_DIR) if body.split_bed else [raw_path]
     if len(parts) > 1 and raw_path.exists():
@@ -508,8 +520,7 @@ async def accept_item(item_id: str) -> dict:
             restored_override_path=restored,
         )
 
-    record_history(
-        photo_root=root,
+    upsert_scan(
         live_path=live_path,
         neg_path=neg_path,
         box_name=item.box_name,
@@ -529,21 +540,24 @@ async def accept_item(item_id: str) -> dict:
     }
 
 
+@app.get("/api/history")
+async def list_history(search: str = "", box: str = "", limit: int = 200) -> dict:
+    return {"history": query_scans(search=search, box=box, limit=limit)}
+
+
 @app.get("/api/history/{hist_id}/image")
 async def history_image(hist_id: str) -> Response:
-    root = Path(config.photo_root_dir)
-    for h in load_history(root, limit=200):
-        if h["id"] == hist_id:
-            p = Path(h["live_path"])
-            if p.exists():
-                return Response(content=p.read_bytes(), media_type="image/jpeg")
+    entry = get_scan(hist_id)
+    if entry:
+        p = Path(entry["live_path"])
+        if p.exists():
+            return Response(content=p.read_bytes(), media_type="image/jpeg")
     raise HTTPException(status_code=404, detail="History item not found")
 
 
 @app.post("/api/history/{hist_id}/reedit")
 async def history_reedit(hist_id: str) -> dict:
-    root = Path(config.photo_root_dir)
-    entry = next((h for h in load_history(root, limit=200) if h["id"] == hist_id), None)
+    entry = get_scan(hist_id)
     if not entry:
         raise HTTPException(status_code=404, detail="History item not found")
 

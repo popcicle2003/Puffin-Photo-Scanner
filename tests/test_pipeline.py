@@ -112,6 +112,10 @@ def test_api_flow() -> None:
     assert r_note.json()["item"]["date_taken"] == "1990-03"
     assert r_note.json()["item"]["description"] == "March 1990 - Grandma's house"
 
+    r_hist = client.get("/api/history")
+    assert r_hist.status_code == 200
+    assert "history" in r_hist.json()
+
     r_del = client.delete(f"/api/queue/{item_id}")
     assert r_del.status_code == 200
 
