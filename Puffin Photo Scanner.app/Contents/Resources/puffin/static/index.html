@@ -39,6 +39,15 @@
       </div>
     </header>
 
+    <!-- Auto-Update Available Banner -->
+    <div class="update-banner hidden" id="launchUpdateBanner">
+      <span id="launchUpdateText">A new version of Puffin Photo Scanner is available!</span>
+      <div class="session-banner-actions">
+        <button class="btn btn-primary btn-sm" id="btnBannerApplyUpdate">Update &amp; Restart</button>
+        <button class="btn btn-ghost btn-sm" id="btnBannerDismissUpdate">Later</button>
+      </div>
+    </div>
+
     <!-- Session Box Reminder Banner -->
     <div class="session-banner hidden" id="sessionBanner">
       <span>Currently saving into Box: <strong id="sessionBannerBox"></strong> — still on this box?</span>
@@ -53,10 +62,20 @@
       <div class="setup-container" id="dropZone">
         <div class="setup-grid">
           <!-- Left: Scanner & Feed -->
-          <section class="card">
+          <section class="card" id="setupDeviceCard">
             <div class="card-kicker">Scanner &amp; Input</div>
             <h2 id="homeDeviceTitle">Searching for scanners...</h2>
             <p class="muted" id="homeDeviceSub">Place 1–4 photos on the flatbed or drop image files anywhere here.</p>
+
+            <label title="Choose between discovered Wi-Fi/Network scanners, USB scanners, or Hot-Folder">
+              Active Scanner Device
+              <div style="display:flex;gap:6px;align-items:center;">
+                <select id="setupDeviceSelect" title="Select Network or USB scanner">
+                  <option value="">Searching scanners...</option>
+                </select>
+                <button class="btn btn-ghost btn-sm" id="btnSetupRefreshScanners" title="Re-scan for Network &amp; USB scanners">↻</button>
+              </div>
+            </label>
 
             <div class="inline-controls">
               <label title="Scan resolution. Locked automatically if your AirScan printer only supports one DPI.">
@@ -82,7 +101,7 @@
           </section>
 
           <!-- Right: Box & Metadata Defaults -->
-          <section class="card">
+          <section class="card" id="setupBoxCard">
             <div class="card-kicker">Box &amp; Metadata Defaults</div>
             <div class="form-grid">
               <label title="Folder name under Scanned Photos/ and Negatives/ for this box of prints">Box / Collection
@@ -263,20 +282,51 @@
     <!-- Toast -->
     <div class="toast hidden" id="toast"></div>
 
-    <!-- Quick-Start Guide Modal -->
+    <!-- History Full-Screen Lightbox with Bottom Carousel -->
+    <div class="lightbox hidden" id="historyLightbox">
+      <div class="lightbox-top">
+        <div class="lightbox-title" id="lbTitle">photo.jpg</div>
+        <div class="lightbox-actions">
+          <button class="btn btn-primary btn-sm" id="btnLbReedit" title="Load untouched negative into Edit / Process (updates in place on save)">✏ Re-Edit Photo</button>
+          <button class="btn btn-ghost btn-sm" id="btnLbClose" title="Close (Esc)">✕ Close</button>
+        </div>
+      </div>
+      <div class="lightbox-stage">
+        <button class="lb-nav lb-prev" id="btnLbPrev" title="Previous (←)">‹</button>
+        <img id="lbImg" alt="Full preview" />
+        <button class="lb-nav lb-next" id="btnLbNext" title="Next (→)">›</button>
+      </div>
+      <div class="lightbox-meta" id="lbMeta"></div>
+      <div class="lightbox-carousel" id="lbCarousel"></div>
+    </div>
+
+    <!-- Spotlight Virtual Tour Overlay -->
+    <div class="tour-backdrop hidden" id="tourBackdrop">
+      <div class="tour-spotlight" id="tourSpotlight"></div>
+      <div class="tour-card" id="tourCard">
+        <div class="tour-step-label" id="tourStepLabel">Step 1 of 6</div>
+        <h3 id="tourTitle">Welcome to Puffin</h3>
+        <p id="tourBody"></p>
+        <div class="tour-actions">
+          <button class="btn btn-ghost btn-sm" id="btnTourSkip">End Tour</button>
+          <div style="display:flex;gap:6px;">
+            <button class="btn btn-secondary btn-sm" id="btnTourPrev">Back</button>
+            <button class="btn btn-primary btn-sm" id="btnTourNext">Next</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Context-Aware Quick-Start Guide Modal -->
     <div class="modal-backdrop hidden" id="guideModal">
       <div class="modal">
         <div class="modal-header">
-          <h2>Puffin Quick-Start Guide</h2>
+          <h2 id="guideModalTitle">Puffin Guide</h2>
           <button class="btn btn-ghost btn-sm" id="btnCloseGuide">✕</button>
         </div>
-        <div class="modal-body">
-          <div class="guide-step"><strong>1. Setup / Scan:</strong> Select your scanner in the top bar, set your Box name, Date, and Location once, then click <strong>Scan Photo</strong> (or drag &amp; drop files). With <em>Split Bed</em> on, you can scan 2–4 photos on a flatbed at once.</div>
-          <div class="guide-step"><strong>2. Edit / Process:</strong> Auto-Crop, Auto-Deskew, Auto-Rotate, and Auto-Color run automatically. Need fine control? Click <strong>🎛 Manual Edit</strong> to draw a custom crop or adjust straighten, exposure, contrast, white balance, and saturation.</div>
-          <div class="guide-step"><strong>3. Save Dual Copies:</strong> Pressing <strong>Enter</strong> (or Save &amp; Next) saves your edited JPEG to <code>Scanned Photos/</code> and your untouched original to <code>Negatives/</code>.</div>
-          <div class="guide-step"><strong>4. History / Gallery:</strong> Every scan is saved to your local database forever—click any photo in History to re-edit it non-destructively from its original Negative.</div>
-        </div>
-        <div class="modal-footer">
+        <div class="modal-body" id="guideModalBody"></div>
+        <div class="modal-footer" style="justify-content:space-between;">
+          <button class="btn btn-secondary" id="btnStartTour">✨ View Virtual Tour</button>
           <button class="btn btn-primary" id="btnDoneGuide">Got it</button>
         </div>
       </div>

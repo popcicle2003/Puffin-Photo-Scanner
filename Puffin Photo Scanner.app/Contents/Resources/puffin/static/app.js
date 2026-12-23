@@ -6,6 +6,8 @@ const state = {
   showRaw: false,
   manualOpen: false,
   dragCropActive: false,
+  galleryList: [],
+  lightboxIdx: -1,
   previewBust: Date.now(),
 };
 
@@ -48,6 +50,33 @@ function switchTab(tab) {
   if (tab === "history") loadFilteredGallery();
 }
 
+function syncDeviceDropdowns(optionsHtml, selectedVal) {
+  const topSel = $("networkScannerSelect");
+  const setupSel = $("setupDeviceSelect");
+  topSel.innerHTML = optionsHtml;
+  setupSel.innerHTML = optionsHtml;
+  if (selectedVal !== undefined) {
+    topSel.value = selectedVal;
+    setupSel.value = selectedVal;
+  }
+}
+
+function renderDeviceOptions() {
+  const d = state.data;
+  const usbConnected = !!d?.scanner?.connected;
+  const usbModel = d?.scanner?.model || "Plustek ePhoto Z300";
+  const prevVal = $("networkScannerSelect").value;
+
+  let opts = state.scanners
+    .map((s) => `<option value="${s.base_url}">[Wi-Fi] ${s.model || s.name}</option>`)
+    .join("");
+  if (usbConnected) {
+    opts += `<option value="__usb__">[USB] ${usbModel}</option>`;
+  }
+  opts += `<option value="">[Folder] Hot-Folder / Local Files</option>`;
+
+  syncDeviceDropdowns(opts, prevVal || (state.scanners[0]?.base_url ?? ""));
+}
 function updateDpiOptions() {
   const sel = $("networkScannerSelect");
   const dpiSel = $("ctxDpi");
@@ -79,19 +108,23 @@ function render() {
   $("navHistoryBadge").textContent = String(history.length);
 
   // Device pill & Setup card
-  const activeScanner = state.scanners.find((s) => s.base_url === $("networkScannerSelect").value);
+  const activeVal = $("networkScannerSelect").value;
+  const activeScanner = state.scanners.find((s) => s.base_url === activeVal);
+  const isUsb = activeVal === "__usb__" && d.scanner?.connected;
   const pill = document.querySelector(".device-pill");
-  if (pill) pill.classList.toggle("connected", !!(activeScanner || d.scanner?.connected));
+  if (pill) pill.classList.toggle("connected", !!(activeScanner || isUsb));
   updateDpiOptions();
 
   $("homeDeviceTitle").textContent = activeScanner
-    ? activeScanner.model
-    : d.scanner?.connected
-      ? d.scanner.model
+    ? `[Wi-Fi] ${activeScanner.model}`
+    : isUsb
+      ? `[USB] ${d.scanner.model}`
       : "Hot-Folder / Local Files";
   $("homeDeviceSub").textContent = activeScanner
     ? `Connected over network (AirScan · ${$("ctxDpi").value} DPI). Place 1–4 photos on the bed and click Scan Photo.`
-    : "Drop photos onto this window, or click Choose Files to begin.";
+    : isUsb
+      ? "USB scanner connected. Feed photos into the scanner or Hot-Folder."
+      : "Drop photos onto this window, or click Choose Files to begin.";
   $("btnAirScan").classList.toggle("hidden", !activeScanner);
 
   // Setup context inputs
@@ -190,38 +223,83 @@ function render() {
   $("historyBoxFilter").value = prevBoxFilter;
 }
 
+function renderLightbox() {
+  const list = state.galleryList;
+  const idx = state.lightboxIdx;
+  if (idx < 0 || idx >= list.length) {
+    $("historyLightbox").classList.add("hidden");
+    return;
+  }
+  const h = list[idx];
+  $("historyLightbox").classList.remove("hidden");
+  $("lbTitle").textContent = `${h.filename} (${idx + 1} of ${list.length})`;
+  $("lbImg").src = `/api/history/${h.id}/image?t=${state.previewBust}`;
+  const parts = [
+    h.box_name ? `Box: ${h.box_name}` : null,
+    h.divider_name ? `Divider: ${h.divider_name}` : null,
+    h.date_taken ? `Date: ${h.date_taken}` : null,
+    h.location ? `Location: ${h.location}` : null,
+    h.description ? `Notes: ${h.description}` : null,
+  ].filter(Boolean);
+  $("lbMeta").textContent = parts.join("  ·  ") || "No metadata";
+
+  $("lbCarousel").innerHTML = list
+    .map(
+      (item, i) => `
+      <div class="lb-thumb ${i === idx ? "active" : ""}" data-lb-idx="${i}">
+        <img src="/api/history/${item.id}/image?t=${state.previewBust}" alt="${item.filename}" />
+      </div>`
+    )
+    .join("");
+  document.querySelectorAll(".lb-thumb").forEach((el) => {
+    el.onclick = () => {
+      state.lightboxIdx = Number(el.dataset.lbIdx);
+      renderLightbox();
+    };
+  });
+  const activeEl = document.querySelector(".lb-thumb.active");
+  if (activeEl) activeEl.scrollIntoView({ behavior: "smooth", inline: "center", block: "nearest" });
+}
+
+async function reeditHistoryItem(histId) {
+  const r = await api(`/api/history/${histId}/reedit`, { method: "POST" });
+  state.selectedId = r.item.id;
+  state.showRaw = false;
+  state.previewBust = Date.now();
+  state.lightboxIdx = -1;
+  $("historyLightbox").classList.add("hidden");
+  await refreshState();
+  switchTab("edit");
+  showToast("Loaded untouched negative (saving will update this photo in place)");
+}
+
 async function loadFilteredGallery() {
   const q = $("historySearch").value || "";
   const box = $("historyBoxFilter").value || "";
   const res = await api(`/api/history?search=${encodeURIComponent(q)}&box=${encodeURIComponent(box)}&limit=200`);
   const list = res.history || [];
+  state.galleryList = list;
   $("historyTotalLabel").textContent = `${list.length} photo(s)`;
   $("galleryGrid").innerHTML = list.length
     ? list
         .map(
-          (h) => `
-        <div class="gallery-card">
-          <img src="/api/history/${h.id}/image" alt="${h.filename}" loading="lazy" />
+          (h, idx) => `
+        <div class="gallery-card" data-open-lb="${idx}">
+          <img src="/api/history/${h.id}/image?t=${state.previewBust}" alt="${h.filename}" loading="lazy" />
           <div class="gallery-card-body">
             <div class="gallery-card-title" title="${h.filename}">${h.filename}</div>
             <div class="muted">${h.box_name || "No Box"} · ${h.date_taken || "Undated"}</div>
             ${h.location ? `<div class="muted">📍 ${h.location}</div>` : ""}
-            <button class="btn btn-secondary btn-sm" style="margin-top:6px;" data-reedit="${h.id}">Re-Edit from Negative</button>
           </div>
         </div>`
         )
         .join("")
     : `<p class="muted">No saved photos match your search yet.</p>`;
 
-  document.querySelectorAll("button[data-reedit]").forEach((btn) => {
-    btn.onclick = async () => {
-      const r = await api(`/api/history/${btn.dataset.reedit}/reedit`, { method: "POST" });
-      state.selectedId = r.item.id;
-      state.showRaw = false;
-      state.previewBust = Date.now();
-      await refreshState();
-      switchTab("edit");
-      showToast("Loaded untouched negative for re-editing");
+  document.querySelectorAll(".gallery-card[data-open-lb]").forEach((card) => {
+    card.onclick = () => {
+      state.lightboxIdx = Number(card.dataset.openLb);
+      renderLightbox();
     };
   });
 }
@@ -236,19 +314,15 @@ async function refreshState() {
 }
 
 async function refreshNetworkScanners() {
-  const sel = $("networkScannerSelect");
-  sel.innerHTML = `<option value="">Searching scanners...</option>`;
+  syncDeviceDropdowns(`<option value="">Searching scanners...</option>`, "");
   try {
     const res = await api("/api/scanners/network");
     state.scanners = res.scanners || [];
-    sel.innerHTML = state.scanners.length
-      ? state.scanners.map((s) => `<option value="${s.base_url}">${s.model || s.name}</option>`).join("") +
-        `<option value="">Hot-Folder / Local Files</option>`
-      : `<option value="">Hot-Folder / Local Files</option>`;
+    renderDeviceOptions();
     render();
   } catch (_) {
     state.scanners = [];
-    sel.innerHTML = `<option value="">Hot-Folder / Local Files</option>`;
+    renderDeviceOptions();
     render();
   }
 }
@@ -349,6 +423,7 @@ async function acceptCurrent() {
     if (useSuggested) await updateCurrentItem({ date_taken: dc.suggested_date });
   }
   const res = await api(`/api/queue/${item.id}/accept`, { method: "POST" });
+  state.previewBust = Date.now();
   showToast(`Saved! (${res.live_path.split("/").slice(-3).join("/")})`);
   await refreshState();
 }
@@ -447,17 +522,146 @@ function setupDragCrop() {
   });
 }
 
+const TOUR_STEPS = [
+  {
+    tab: "setup",
+    target: ".main-tabs",
+    title: "1. Three-Step Workflow",
+    body: "Move cleanly through Puffin: 1) Setup & Scan your photos, 2) Edit & tag them in the queue, and 3) Browse or re-edit your permanent archive in History.",
+  },
+  {
+    tab: "setup",
+    target: "#setupDeviceCard",
+    title: "2. Choose Your Scanner & Input",
+    body: "Pick your Wi-Fi AirScan printer, USB scanner, or Hot-Folder. With 'Split Multi-Photo Bed' checked, you can lay 2–4 photos on a flatbed at once.",
+  },
+  {
+    tab: "setup",
+    target: "#setupBoxCard",
+    title: "3. Set Box, Date & Sticky Auto-Fixes",
+    body: "Enter your Box name, Date, and Location once—every photo inherits them automatically. Auto-Crop, Auto-Deskew, Auto-Rotate, and Auto-Color stay checked across your whole stack.",
+  },
+  {
+    tab: "edit",
+    target: "#navTabEdit",
+    title: "4. Fast Triage & Manual Edit",
+    body: "In Edit / Process, use R to rotate, C for crop, E for color, or click '🎛 Manual Edit' to draw a custom crop and fine-tune exposure, contrast, and white balance. Press Enter to save.",
+  },
+  {
+    tab: "history",
+    target: "#navTabHistory",
+    title: "5. Permanent History & Re-Edit",
+    body: "Every photo is stored in your SQLite database with both a live JPEG and an untouched Negative. Click any photo in History to view full-screen or re-edit it without creating duplicates.",
+  },
+];
+
+let _tourIdx = 0;
+
+function renderTourStep() {
+  const step = TOUR_STEPS[_tourIdx];
+  if (!step) {
+    $("tourBackdrop").classList.add("hidden");
+    return;
+  }
+  switchTab(step.tab);
+  setTimeout(() => {
+    const el = document.querySelector(step.target);
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const pad = 6;
+    const sp = $("tourSpotlight");
+    sp.style.left = `${Math.max(4, r.left - pad)}px`;
+    sp.style.top = `${Math.max(4, r.top - pad)}px`;
+    sp.style.width = `${r.width + pad * 2}px`;
+    sp.style.height = `${r.height + pad * 2}px`;
+
+    const card = $("tourCard");
+    const topPos = r.bottom + 14 + 190 < window.innerHeight ? r.bottom + 14 : Math.max(16, r.top - 200);
+    const leftPos = Math.min(window.innerWidth - 350, Math.max(16, r.left));
+    card.style.top = `${topPos}px`;
+    card.style.left = `${leftPos}px`;
+
+    $("tourStepLabel").textContent = `Step ${_tourIdx + 1} of ${TOUR_STEPS.length}`;
+    $("tourTitle").textContent = step.title;
+    $("tourBody").textContent = step.body;
+    $("btnTourPrev").disabled = _tourIdx === 0;
+    $("btnTourNext").textContent = _tourIdx === TOUR_STEPS.length - 1 ? "Finish" : "Next";
+  }, 60);
+}
+
+function startVirtualTour() {
+  $("guideModal").classList.add("hidden");
+  _tourIdx = 0;
+  $("tourBackdrop").classList.remove("hidden");
+  renderTourStep();
+}
+
+function openContextGuide() {
+  const tab = state.activeTab;
+  const guides = {
+    setup: {
+      title: "Guide: 1. Setup / Scan",
+      steps: [
+        "<strong>Device Selector:</strong> Pick a <code>[Wi-Fi]</code> AirScan printer, <code>[USB]</code> scanner, or <code>[Folder]</code> Hot-Folder. DPI locks automatically to what your scanner supports.",
+        "<strong>Split Multi-Photo Bed:</strong> When scanning on a flatbed, leave a small gap between 2–4 photos and Puffin will split each one into its own queue item.",
+        "<strong>Box &amp; Metadata Defaults:</strong> Set your Box name, Divider, Date, Location, and Keywords once—every scanned photo inherits them until you change them.",
+        "<strong>Sticky Toggles:</strong> Auto-Crop, Auto-Deskew, Auto-Rotate, and Auto-Color run locally on your Mac for free. Auto-ID (Gemini) is optional (~$0.0002/photo).",
+      ],
+    },
+    edit: {
+      title: "Guide: 2. Edit / Process",
+      steps: [
+        "<strong>Fast Keyboard Triage:</strong> Press <code>R</code> to rotate 90°, <code>C</code> to toggle Auto-Crop, <code>E</code> for Auto-Color, <code>Backspace</code> to discard, and <code>Enter</code> to Save &amp; Next.",
+        "<strong>🎛 Manual Edit:</strong> Click <em>Manual Edit</em> in the toolbar to draw a custom crop directly on the photo or adjust Straighten, Exposure, Contrast, White Balance, and Saturation.",
+        "<strong>✨ Gemini AI Tools:</strong> Use <em>ID Landmark</em> to auto-tag castles/locations, or <em>AI Restore</em> for scratched, creased, or light-leaked prints.",
+        "<strong>Dual Save:</strong> Saving writes your edited JPEG to <code>Scanned Photos/</code> and your untouched original to <code>Negatives/</code>.",
+      ],
+    },
+    history: {
+      title: "Guide: 3. History / Gallery",
+      steps: [
+        "<strong>Permanent Archive:</strong> Every saved photo is indexed in your local SQLite database so you can search by box, date, location, keyword, or notes.",
+        "<strong>Full-Screen Lightbox:</strong> Click any photo to view it full-screen and browse neighbors with the bottom thumbnail carousel or <code>←</code> / <code>→</code> keys.",
+        "<strong>Non-Destructive Re-Edit:</strong> Click <em>Re-Edit Photo</em> to load the untouched Negative back into Edit / Process. Saving updates the existing photo in place with zero duplicates.",
+      ],
+    },
+  };
+  const g = guides[tab] || guides.setup;
+  $("guideModalTitle").textContent = g.title;
+  $("guideModalBody").innerHTML = g.steps.map((s) => `<div class="guide-step">${s}</div>`).join("");
+  $("guideModal").classList.remove("hidden");
+}
+
 function initApp() {
   refreshNetworkScanners();
   refreshState().then(() => {
+    renderDeviceOptions();
     const box = state.data?.config?.session?.box_name;
     if (box) {
       $("sessionBannerBox").textContent = box;
       $("sessionBanner").classList.remove("hidden");
     }
   });
+  // Auto-check for GitHub updates on every launch
+  api("/api/updates/check")
+    .then((res) => {
+      if (res.update_available) {
+        $("launchUpdateText").textContent = `Update available: ${res.message}`;
+        $("launchUpdateBanner").classList.remove("hidden");
+      }
+    })
+    .catch(() => {});
+
   setInterval(refreshState, 3000);
   setupDragCrop();
+
+  // Launch update banner
+  $("btnBannerDismissUpdate").onclick = () => $("launchUpdateBanner").classList.add("hidden");
+  $("btnBannerApplyUpdate").onclick = async () => {
+    $("launchUpdateText").textContent = "Updating from GitHub & restarting...";
+    const res = await api("/api/updates/apply", { method: "POST" });
+    showToast(res.message, 4000);
+  };
 
   // Tabs
   $("navTabSetup").onclick = () => switchTab("setup");
@@ -465,10 +669,39 @@ function initApp() {
   $("navTabHistory").onclick = () => switchTab("history");
   $("btnGoToSetup").onclick = () => switchTab("setup");
 
-  // Guide Modal
-  $("btnHelpGuide").onclick = () => $("guideModal").classList.remove("hidden");
+  // Guide Modal & Virtual Tour
+  $("btnHelpGuide").onclick = openContextGuide;
   $("btnCloseGuide").onclick = () => $("guideModal").classList.add("hidden");
   $("btnDoneGuide").onclick = () => $("guideModal").classList.add("hidden");
+  $("btnStartTour").onclick = startVirtualTour;
+  $("btnTourSkip").onclick = () => $("tourBackdrop").classList.add("hidden");
+  $("btnTourPrev").onclick = () => {
+    if (_tourIdx > 0) { _tourIdx -= 1; renderTourStep(); }
+  };
+  $("btnTourNext").onclick = () => {
+    if (_tourIdx < TOUR_STEPS.length - 1) {
+      _tourIdx += 1;
+      renderTourStep();
+    } else {
+      $("tourBackdrop").classList.add("hidden");
+    }
+  };
+
+  // Lightbox controls
+  $("btnLbClose").onclick = () => {
+    state.lightboxIdx = -1;
+    $("historyLightbox").classList.add("hidden");
+  };
+  $("btnLbPrev").onclick = () => {
+    if (state.lightboxIdx > 0) { state.lightboxIdx -= 1; renderLightbox(); }
+  };
+  $("btnLbNext").onclick = () => {
+    if (state.lightboxIdx < state.galleryList.length - 1) { state.lightboxIdx += 1; renderLightbox(); }
+  };
+  $("btnLbReedit").onclick = () => {
+    const h = state.galleryList[state.lightboxIdx];
+    if (h) reeditHistoryItem(h.id);
+  };
 
   // Session banner
   $("btnBannerContinue").onclick = () => $("sessionBanner").classList.add("hidden");
@@ -500,8 +733,16 @@ function initApp() {
   $("stickyDescribe").onchange = (e) => saveConfigPatch({ auto_describe: e.target.checked });
 
   // Scanners & uploads
-  $("networkScannerSelect").onchange = () => render();
+  $("networkScannerSelect").onchange = (e) => {
+    $("setupDeviceSelect").value = e.target.value;
+    render();
+  };
+  $("setupDeviceSelect").onchange = (e) => {
+    $("networkScannerSelect").value = e.target.value;
+    render();
+  };
   $("btnRefreshScanners").onclick = refreshNetworkScanners;
+  $("btnSetupRefreshScanners").onclick = refreshNetworkScanners;
   $("btnAirScan").onclick = runAirScan;
   $("btnEmptySim").onclick = simulateScan;
   $("fileInput").onchange = (e) => {
@@ -588,8 +829,14 @@ function initApp() {
   $("historySearch").oninput = () => loadFilteredGallery();
   $("historyBoxFilter").onchange = () => loadFilteredGallery();
 
-  // Keyboard shortcuts (only in Edit tab when not typing)
+  // Keyboard shortcuts (Lightbox + Edit tab)
   window.addEventListener("keydown", (e) => {
+    if (state.lightboxIdx >= 0) {
+      if (e.key === "Escape") { state.lightboxIdx = -1; $("historyLightbox").classList.add("hidden"); }
+      else if (e.key === "ArrowLeft" && state.lightboxIdx > 0) { state.lightboxIdx -= 1; renderLightbox(); }
+      else if (e.key === "ArrowRight" && state.lightboxIdx < state.galleryList.length - 1) { state.lightboxIdx += 1; renderLightbox(); }
+      return;
+    }
     if (state.activeTab !== "edit") return;
     const tag = (document.activeElement?.tagName || "").toLowerCase();
     if (tag === "input" || tag === "textarea" || tag === "select") return;
