@@ -222,7 +222,7 @@
           </div>
         </div>
 
-        <aside class="inspector-pane">
+        <aside class="inspector-pane" id="inspectorPane">
           <h3>Photo Details</h3>
           <label title="Target Box folder for this photo">Box / Folder
             <input type="text" id="itemBox" />
@@ -300,6 +300,78 @@
       <div class="lightbox-carousel" id="lbCarousel"></div>
     </div>
 
+    <!-- First-Launch Welcome / Setup Wizard -->
+    <div class="modal-backdrop hidden" id="welcomeModal">
+      <div class="modal" style="max-width: 580px;">
+        <div class="modal-header">
+          <div style="display:flex;align-items:center;gap:10px;">
+            <span class="beta-pill">BETA</span>
+            <h2 style="margin:0;">Welcome to Puffin Photo Scanner</h2>
+          </div>
+          <button class="btn btn-ghost btn-sm" id="btnWelcomeSkip">Skip</button>
+        </div>
+        <div class="modal-body">
+          <!-- Step 1: Animated Waving Puffin -->
+          <div class="welcome-step" id="wStep1">
+            <div class="puffin-hero">
+              <svg class="waving-puffin" viewBox="0 0 140 140" width="110" height="110" aria-hidden="true">
+                <!-- Body -->
+                <path d="M40 115 C36 78 48 45 72 42 C92 40 104 62 100 115 Z" fill="#111827"/>
+                <!-- White belly -->
+                <path d="M62 115 C60 85 68 68 84 68 C94 68 97 88 95 115 Z" fill="#f8fafc"/>
+                <!-- Waving Wing -->
+                <path class="puffin-wing" d="M52 72 C32 58 22 44 28 36 C34 28 50 42 58 60 Z" fill="#1f2937" stroke="#38bdf8" stroke-width="1.5"/>
+                <!-- Head / Face -->
+                <circle cx="72" cy="46" r="24" fill="#111827"/>
+                <circle cx="76" cy="47" r="17" fill="#f8fafc"/>
+                <!-- Eye -->
+                <circle cx="76" cy="43" r="3.5" fill="#0f172a"/>
+                <circle cx="77" cy="42" r="1.2" fill="#ffffff"/>
+                <!-- Beak -->
+                <path d="M90 42 C108 42 116 52 112 60 C104 62 92 58 88 53 Z" fill="#f97316"/>
+                <path d="M90 42 C96 43 99 50 96 56 L88 53 Z" fill="#facc15"/>
+              </svg>
+              <div>
+                <h3 style="margin:0 0 6px;">Hello! Ready to rescue your photo boxes?</h3>
+                <p class="muted" style="margin:0;line-height:1.5;">
+                  Puffin is currently in <strong>Beta</strong>. It's built to help you scan stacks of vintage prints fast—saving both an edited JPEG and an untouched archival Negative for every photo.
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <!-- Step 2: Live Device Discovery -->
+          <div class="welcome-step hidden" id="wStep2">
+            <h3 style="margin:0 0 4px;" id="welcomeDeviceCount">Scanning for devices...</h3>
+            <p class="muted" style="margin:0 0 10px;">
+              Puffin works with <strong>Wi-Fi / Ethernet AirScan printers</strong>, <strong>USB scanners</strong> (like the Plustek ePhoto Z300), and any <strong>Hot-Folder</strong> or local image files.
+            </p>
+            <div class="welcome-device-list" id="welcomeDeviceList"></div>
+          </div>
+
+          <!-- Step 3: Optional BYOK Gemini API Key -->
+          <div class="welcome-step hidden" id="wStep3">
+            <h3 style="margin:0 0 6px;">Optional: Bring Your Own Gemini API Key</h3>
+            <p class="muted" style="margin:0 0 10px;line-height:1.5;">
+              All local tools (<strong>Auto-Crop, Deskew, Rotate, Color Fix, &amp; Manual Edit</strong>) are <strong>100% free and offline</strong>.
+              If you want optional AI features (<strong>ID Landmark</strong> &amp; <strong>AI Restore</strong>), paste your own free/pay-as-you-go key from <code>aistudio.google.com</code>.
+              Your key stays stored locally on your Mac—Puffin never charges you or bills the developer.
+            </p>
+            <label>Gemini API Key (optional — you can add this later in Settings)
+              <input type="password" id="welcomeGeminiKey" placeholder="AIza... (leave blank to skip)" />
+            </label>
+          </div>
+        </div>
+        <div class="modal-footer" style="justify-content:space-between;">
+          <button class="btn btn-secondary" id="btnWelcomePrev">Back</button>
+          <div style="display:flex;gap:8px;">
+            <button class="btn btn-primary" id="btnWelcomeNext">Next →</button>
+            <button class="btn btn-success hidden" id="btnWelcomeLaunchTour">✨ Launch Virtual Tour</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- Spotlight Virtual Tour Overlay -->
     <div class="tour-backdrop hidden" id="tourBackdrop">
       <div class="tour-spotlight" id="tourSpotlight"></div>
@@ -364,9 +436,12 @@
             </div>
           </div>
         </div>
-        <div class="modal-footer">
-          <button class="btn btn-ghost" id="btnCancelSettings">Cancel</button>
-          <button class="btn btn-primary" id="btnSaveSettings">Save Settings</button>
+        <div class="modal-footer" style="justify-content:space-between;">
+          <button class="btn btn-ghost btn-sm" id="btnReopenWelcome">Run Welcome Setup</button>
+          <div style="display:flex;gap:8px;">
+            <button class="btn btn-ghost" id="btnCancelSettings">Cancel</button>
+            <button class="btn btn-primary" id="btnSaveSettings">Save Settings</button>
+          </div>
         </div>
       </div>
     </div>

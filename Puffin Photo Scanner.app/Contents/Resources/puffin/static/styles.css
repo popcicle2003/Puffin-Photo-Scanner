@@ -290,6 +290,33 @@ input:focus, select:focus, textarea:focus { border-color: var(--primary); }
 .tour-card p { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.45; }
 .tour-actions { display: flex; justify-content: space-between; align-items: center; margin-top: 6px; }
 
+/* Welcome Wizard & Waving Puffin */
+.beta-pill {
+  background: rgba(139, 92, 246, 0.22); border: 1px solid rgba(139, 92, 246, 0.6);
+  color: #c4b5fd; padding: 2px 8px; border-radius: 999px; font-size: 10px; font-weight: 800; letter-spacing: 0.6px;
+}
+.puffin-hero { display: flex; align-items: center; gap: 16px; }
+.waving-puffin { flex-shrink: 0; }
+.puffin-wing {
+  transform-origin: 54px 66px;
+  animation: puffinWave 1.4s ease-in-out infinite;
+}
+@keyframes puffinWave {
+  0%, 100% { transform: rotate(0deg); }
+  40% { transform: rotate(-22deg); }
+  70% { transform: rotate(6deg); }
+}
+.welcome-device-list { display: flex; flex-direction: column; gap: 8px; max-height: 210px; overflow-y: auto; }
+.welcome-device-row {
+  display: flex; align-items: center; gap: 12px;
+  background: var(--panel-2); border: 1px solid var(--border); border-radius: 9px; padding: 9px 12px;
+}
+.welcome-device-icon { width: 34px; height: 34px; border-radius: 6px; object-fit: contain; background: #fff; padding: 2px; flex-shrink: 0; }
+.welcome-device-fallback {
+  width: 34px; height: 34px; border-radius: 6px; background: var(--bg);
+  display: grid; place-items: center; font-size: 18px; flex-shrink: 0;
+}
+
 /* Modals & Toast */
 .modal-backdrop {
   position: fixed; inset: 0; background: rgba(0, 0, 0, 0.65);

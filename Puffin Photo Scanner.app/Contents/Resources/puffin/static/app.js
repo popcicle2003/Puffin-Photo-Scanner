@@ -538,55 +538,110 @@ const TOUR_STEPS = [
   {
     tab: "setup",
     target: "#setupBoxCard",
-    title: "3. Set Box, Date & Sticky Auto-Fixes",
+    title: "3. Box, Date & Sticky Auto-Fixes",
     body: "Enter your Box name, Date, and Location once—every photo inherits them automatically. Auto-Crop, Auto-Deskew, Auto-Rotate, and Auto-Color stay checked across your whole stack.",
   },
   {
     tab: "edit",
-    target: "#navTabEdit",
-    title: "4. Fast Triage & Manual Edit",
-    body: "In Edit / Process, use R to rotate, C for crop, E for color, or click '🎛 Manual Edit' to draw a custom crop and fine-tune exposure, contrast, and white balance. Press Enter to save.",
+    target: ".canvas-toolbar",
+    title: "4. Triage Toolbar & Manual Edit",
+    body: "Use R to rotate, C for crop, E for color, or click '🎛 Manual Edit' to draw a custom crop directly on the photo and adjust straighten, exposure, contrast, and white balance.",
+  },
+  {
+    tab: "edit",
+    target: "#inspectorPane",
+    title: "5. Photo Details & Dual Save",
+    body: "Add dates, locations, or back-of-photo notes. Puffin checks for date mismatches automatically, and pressing Enter saves both an edited JPEG and an untouched Negative.",
   },
   {
     tab: "history",
     target: "#navTabHistory",
-    title: "5. Permanent History & Re-Edit",
-    body: "Every photo is stored in your SQLite database with both a live JPEG and an untouched Negative. Click any photo in History to view full-screen or re-edit it without creating duplicates.",
+    title: "6. Permanent History & Re-Edit",
+    body: "Every scan is saved in your SQLite database forever. Click any photo in History to view it full-screen or re-edit it from its Negative without creating duplicate copies.",
   },
 ];
 
 let _tourIdx = 0;
+let _tourDemoId = null;
 
-function renderTourStep() {
+async function endVirtualTour() {
+  $("tourBackdrop").classList.add("hidden");
+  if (_tourDemoId) {
+    try {
+      await api(`/api/queue/${_tourDemoId}`, { method: "DELETE" });
+    } catch (_) {}
+    _tourDemoId = null;
+    await refreshState();
+  }
+  switchTab("setup");
+}
+
+function _placeTourCard(r) {
+  const card = $("tourCard");
+  const cw = 330;
+  const ch = card.offsetHeight || 195;
+  const margin = 14;
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+
+  let top = r.bottom + margin;
+  let left = Math.min(vw - cw - margin, Math.max(margin, r.left));
+
+  // If not enough room below, try above; otherwise place beside or centered below topbar
+  if (top + ch > vh - margin) {
+    if (r.top - ch - margin >= margin) {
+      top = r.top - ch - margin;
+    } else if (r.left - cw - margin >= margin) {
+      left = r.left - cw - margin;
+      top = Math.min(vh - ch - margin, Math.max(margin, r.top));
+    } else if (r.right + cw + margin <= vw) {
+      left = r.right + margin;
+      top = Math.min(vh - ch - margin, Math.max(margin, r.top));
+    } else {
+      top = Math.max(margin, vh - ch - margin);
+    }
+  }
+  card.style.top = `${Math.round(top)}px`;
+  card.style.left = `${Math.round(left)}px`;
+}
+
+async function renderTourStep() {
   const step = TOUR_STEPS[_tourIdx];
   if (!step) {
-    $("tourBackdrop").classList.add("hidden");
+    await endVirtualTour();
     return;
   }
+
+  // Ensure Edit screen has a demo image if queue is empty
+  if (step.tab === "edit" && (!state.data?.queue || state.data.queue.length === 0)) {
+    const res = await api("/api/scan/simulate", { method: "POST" });
+    _tourDemoId = res.item.id;
+    state.selectedId = _tourDemoId;
+    state.previewBust = Date.now();
+    await refreshState();
+  }
+
   switchTab(step.tab);
-  setTimeout(() => {
-    const el = document.querySelector(step.target);
-    if (!el) return;
-    const r = el.getBoundingClientRect();
-    const pad = 6;
-    const sp = $("tourSpotlight");
-    sp.style.left = `${Math.max(4, r.left - pad)}px`;
-    sp.style.top = `${Math.max(4, r.top - pad)}px`;
-    sp.style.width = `${r.width + pad * 2}px`;
-    sp.style.height = `${r.height + pad * 2}px`;
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      const el = document.querySelector(step.target);
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      const pad = 6;
+      const sp = $("tourSpotlight");
+      sp.style.left = `${Math.max(4, r.left - pad)}px`;
+      sp.style.top = `${Math.max(4, r.top - pad)}px`;
+      sp.style.width = `${Math.min(window.innerWidth - 8, r.width + pad * 2)}px`;
+      sp.style.height = `${Math.min(window.innerHeight - 8, r.height + pad * 2)}px`;
 
-    const card = $("tourCard");
-    const topPos = r.bottom + 14 + 190 < window.innerHeight ? r.bottom + 14 : Math.max(16, r.top - 200);
-    const leftPos = Math.min(window.innerWidth - 350, Math.max(16, r.left));
-    card.style.top = `${topPos}px`;
-    card.style.left = `${leftPos}px`;
-
-    $("tourStepLabel").textContent = `Step ${_tourIdx + 1} of ${TOUR_STEPS.length}`;
-    $("tourTitle").textContent = step.title;
-    $("tourBody").textContent = step.body;
-    $("btnTourPrev").disabled = _tourIdx === 0;
-    $("btnTourNext").textContent = _tourIdx === TOUR_STEPS.length - 1 ? "Finish" : "Next";
-  }, 60);
+      $("tourStepLabel").textContent = `Step ${_tourIdx + 1} of ${TOUR_STEPS.length}`;
+      $("tourTitle").textContent = step.title;
+      $("tourBody").textContent = step.body;
+      $("btnTourPrev").disabled = _tourIdx === 0;
+      $("btnTourNext").textContent = _tourIdx === TOUR_STEPS.length - 1 ? "Finish" : "Next";
+      _placeTourCard(r);
+    });
+  });
 }
 
 function startVirtualTour() {
@@ -594,6 +649,76 @@ function startVirtualTour() {
   _tourIdx = 0;
   $("tourBackdrop").classList.remove("hidden");
   renderTourStep();
+}
+
+let _welcomeStep = 1;
+
+function renderWelcomeDevices() {
+  const scanners = state.scanners || [];
+  const usbConnected = !!state.data?.scanner?.connected;
+  const devices = [];
+
+  for (const s of scanners) {
+    devices.push({
+      name: s.model || s.name,
+      sub: `Wi-Fi / Ethernet AirScan · ${(s.resolutions || [300]).join(" / ")} DPI`,
+      icon_url: s.icon_url || "",
+      fallback: "🖨️",
+    });
+  }
+  if (usbConnected) {
+    devices.push({
+      name: state.data.scanner.model || "Plustek ePhoto Z300",
+      sub: "USB Photo Scanner",
+      icon_url: "",
+      fallback: "📷",
+    });
+  }
+  devices.push({
+    name: "Hot-Folder & Local File Drop",
+    sub: "Always ready — drop JPG/PNG/TIFF files anytime",
+    icon_url: "",
+    fallback: "📁",
+  });
+
+  const hwCount = scanners.length + (usbConnected ? 1 : 0);
+  $("welcomeDeviceCount").textContent = hwCount > 0
+    ? `We found ${hwCount} scanner(s) on your network/Mac!`
+    : "No network/USB scanner detected yet (Hot-Folder is ready)";
+
+  $("welcomeDeviceList").innerHTML = devices
+    .map(
+      (d) => `
+      <div class="welcome-device-row">
+        ${
+          d.icon_url
+            ? `<img class="welcome-device-icon" src="${d.icon_url}" alt="" onerror="this.style.display='none'" />`
+            : `<div class="welcome-device-fallback">${d.fallback}</div>`
+        }
+        <div>
+          <div style="font-weight:600;font-size:13px;">${d.name}</div>
+          <div class="muted">${d.sub}</div>
+        </div>
+      </div>`
+    )
+    .join("");
+}
+
+function renderWelcomeStep() {
+  $("wStep1").classList.toggle("hidden", _welcomeStep !== 1);
+  $("wStep2").classList.toggle("hidden", _welcomeStep !== 2);
+  $("wStep3").classList.toggle("hidden", _welcomeStep !== 3);
+  $("btnWelcomePrev").disabled = _welcomeStep === 1;
+  $("btnWelcomeNext").classList.toggle("hidden", _welcomeStep === 3);
+  $("btnWelcomeLaunchTour").classList.toggle("hidden", _welcomeStep !== 3);
+  if (_welcomeStep === 2) renderWelcomeDevices();
+}
+
+function openWelcomeWizard() {
+  _welcomeStep = 1;
+  $("welcomeGeminiKey").value = "";
+  renderWelcomeStep();
+  $("welcomeModal").classList.remove("hidden");
 }
 
 function openContextGuide() {
@@ -633,13 +758,20 @@ function openContextGuide() {
 }
 
 function initApp() {
-  refreshNetworkScanners();
+  refreshNetworkScanners().then(() => {
+    if (!$("welcomeModal").classList.contains("hidden") && _welcomeStep === 2) {
+      renderWelcomeDevices();
+    }
+  });
   refreshState().then(() => {
     renderDeviceOptions();
     const box = state.data?.config?.session?.box_name;
     if (box) {
       $("sessionBannerBox").textContent = box;
       $("sessionBanner").classList.remove("hidden");
+    }
+    if (!localStorage.getItem("puffin_onboarded")) {
+      openWelcomeWizard();
     }
   });
   // Auto-check for GitHub updates on every launch
@@ -674,7 +806,7 @@ function initApp() {
   $("btnCloseGuide").onclick = () => $("guideModal").classList.add("hidden");
   $("btnDoneGuide").onclick = () => $("guideModal").classList.add("hidden");
   $("btnStartTour").onclick = startVirtualTour;
-  $("btnTourSkip").onclick = () => $("tourBackdrop").classList.add("hidden");
+  $("btnTourSkip").onclick = endVirtualTour;
   $("btnTourPrev").onclick = () => {
     if (_tourIdx > 0) { _tourIdx -= 1; renderTourStep(); }
   };
@@ -683,8 +815,27 @@ function initApp() {
       _tourIdx += 1;
       renderTourStep();
     } else {
-      $("tourBackdrop").classList.add("hidden");
+      endVirtualTour();
     }
+  };
+
+  // Welcome Wizard controls
+  $("btnWelcomePrev").onclick = () => { if (_welcomeStep > 1) { _welcomeStep -= 1; renderWelcomeStep(); } };
+  $("btnWelcomeNext").onclick = () => { if (_welcomeStep < 3) { _welcomeStep += 1; renderWelcomeStep(); } };
+  $("btnWelcomeSkip").onclick = () => {
+    localStorage.setItem("puffin_onboarded", "1");
+    $("welcomeModal").classList.add("hidden");
+  };
+  $("btnWelcomeLaunchTour").onclick = async () => {
+    const key = $("welcomeGeminiKey").value.trim();
+    if (key) await saveConfigPatch({ gemini_api_key: key });
+    localStorage.setItem("puffin_onboarded", "1");
+    $("welcomeModal").classList.add("hidden");
+    startVirtualTour();
+  };
+  $("btnReopenWelcome").onclick = () => {
+    $("settingsModal").classList.add("hidden");
+    openWelcomeWizard();
   };
 
   // Lightbox controls

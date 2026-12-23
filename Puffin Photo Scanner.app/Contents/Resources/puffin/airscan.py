@@ -101,6 +101,7 @@ async def fetch_capabilities(base_url: str) -> dict:
     model = _find_text("MakeAndModel", "Network AirScan Scanner")
     max_w = int(_find_text("MaxWidth", "2550"))
     max_h = int(_find_text("MaxHeight", "3508"))
+    icon_url = _find_text("IconURI", "")
 
     resolutions: List[int] = []
     for el in root.iter():
@@ -113,6 +114,7 @@ async def fetch_capabilities(base_url: str) -> dict:
         "model": model,
         "max_width": max_w,
         "max_height": max_h,
+        "icon_url": icon_url,
         "resolutions": sorted(resolutions) if resolutions else [300],
         "base_url": base_url.rstrip("/"),
     }
@@ -135,11 +137,13 @@ async def discover_escl_scanners() -> List[Dict]:
                 info["model"] = caps["model"]
                 info["max_width"] = caps["max_width"]
                 info["max_height"] = caps["max_height"]
+                info["icon_url"] = caps.get("icon_url", "")
                 info["resolutions"] = caps.get("resolutions", [300])
             except Exception:
                 info["model"] = info["name"]
                 info["max_width"] = 2550
                 info["max_height"] = 3508
+                info["icon_url"] = ""
                 info["resolutions"] = [300]
             found.append(info)
 
