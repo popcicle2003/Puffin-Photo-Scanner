@@ -25,7 +25,7 @@ def _wait_for_server(host: str, port: int, timeout: float = 10.0) -> None:
 
 
 def _start_server() -> None:
-    uvicorn.run("opus.server:app", host=HOST, port=PORT, log_level="warning")
+    uvicorn.run("puffin.server:app", host=HOST, port=PORT, log_level="warning")
 
 
 def main() -> None:

@@ -11,7 +11,7 @@ from typing import List, Tuple
 
 from PIL import Image
 
-from opus.processor import EditParams, process_image, render_jpeg_bytes
+from puffin.processor import EditParams, process_image, render_jpeg_bytes
 
 
 def sanitize_segment(name: str, fallback: str = "Unsorted") -> str:

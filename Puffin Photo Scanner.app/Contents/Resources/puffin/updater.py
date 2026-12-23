@@ -1,11 +1,21 @@
-"""Zero-cost GitHub self-updater for OPUS."""
+"""Zero-cost GitHub self-updater for Puffin Photo Scanner."""
 
 from __future__ import annotations
 
 import subprocess
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+
+def _find_repo_root() -> Path:
+    cur = Path(__file__).resolve().parent
+    for _ in range(6):
+        if (cur / ".git").exists():
+            return cur
+        cur = cur.parent
+    return Path(__file__).resolve().parent.parent
+
+
+REPO_ROOT = _find_repo_root()
 
 
 def _run_git(args: list[str]) -> subprocess.CompletedProcess:
@@ -74,6 +84,6 @@ def apply_update() -> dict:
         }
     return {
         "ok": True,
-        "message": "Updated to latest version! Restarting OPUS...",
+        "message": "Updated to latest version! Restarting Puffin...",
         "output": pull.stdout.strip(),
     }

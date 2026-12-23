@@ -1,4 +1,4 @@
-"""Persistent configuration and session state for OPUS."""
+"""Persistent configuration and session state for Puffin Photo Scanner."""
 
 from __future__ import annotations
 
@@ -7,9 +7,9 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Optional
 
-DEFAULT_ROOT_DIR = Path.home() / "Pictures" / "OPUS Photos"
-DEFAULT_HOT_FOLDER = Path.home() / "Pictures" / "OPUS Inbox"
-CONFIG_PATH = Path(__file__).resolve().parent.parent / "opus_config.json"
+DEFAULT_ROOT_DIR = Path.home() / "Pictures" / "Puffin Photos"
+DEFAULT_HOT_FOLDER = Path.home() / "Pictures" / "Puffin Inbox"
+CONFIG_PATH = Path(__file__).resolve().parent.parent / "puffin_config.json"
 
 
 @dataclass
@@ -51,7 +51,7 @@ class AppConfig:
             (root / "Negatives").mkdir(parents=True, exist_ok=True)
             Path(self.hot_folder_dir).mkdir(parents=True, exist_ok=True)
         except PermissionError:
-            base = Path(__file__).resolve().parent.parent / "OPUS Library"
+            base = Path(__file__).resolve().parent.parent / "Puffin Library"
             self.photo_root_dir = str(base)
             self.hot_folder_dir = str(base / "Inbox")
             (base / "Scanned Photos").mkdir(parents=True, exist_ok=True)

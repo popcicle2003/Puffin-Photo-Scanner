@@ -390,7 +390,7 @@ def build_exif_bytes(
 ) -> bytes:
     """Build EXIF payload with DateTimeOriginal, ImageDescription, UserComment, Keywords, and DPI."""
     zeroth_ifd = {
-        piexif.ImageIFD.Software: b"OPUS Photo Scanner",
+        piexif.ImageIFD.Software: b"Puffin Photo Scanner",
         piexif.ImageIFD.XResolution: (dpi, 1),
         piexif.ImageIFD.YResolution: (dpi, 1),
         piexif.ImageIFD.ResolutionUnit: 2,  # inches

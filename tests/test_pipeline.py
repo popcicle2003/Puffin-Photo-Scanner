@@ -1,15 +1,19 @@
-"""End-to-end verification for OPUS image pipeline, storage, and API."""
+"""End-to-end verification for Puffin Photo Scanner."""
 
-from pathlib import Path
+import sys
 import tempfile
+from pathlib import Path
+
+APP_RESOURCES = Path(__file__).resolve().parent.parent / "Puffin Photo Scanner.app" / "Contents" / "Resources"
+sys.path.insert(0, str(APP_RESOURCES))
 
 import piexif
 from fastapi.testclient import TestClient
 
-from opus.processor import EditParams, check_date_consistency, parse_natural_date, process_image
-from opus.scanner import generate_simulated_scan
-from opus.server import app
-from opus.storage import save_scan_pair
+from puffin.processor import EditParams, check_date_consistency, parse_natural_date, process_image
+from puffin.scanner import generate_simulated_scan
+from puffin.server import app
+from puffin.storage import save_scan_pair
 
 
 def test_processor_and_storage() -> None:
@@ -17,7 +21,6 @@ def test_processor_and_storage() -> None:
     try:
         params = EditParams(auto_crop=True, auto_deskew=True, auto_color=True, dpi=300)
         edited = process_image(sim_path, params)
-        # Should crop away the 1400x1000 scanner bed down to ~980x660 photo
         assert edited.width < 1200 and edited.height < 850, f"Unexpected size: {edited.size}"
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -31,6 +34,8 @@ def test_processor_and_storage() -> None:
                 date_taken="1990-07",
                 fuzzy_date="July 1990",
                 description="Beach trip",
+                location="Germany",
+                keywords="castle, travel",
             )
             assert live_path.exists()
             assert neg_path.exists()
@@ -40,7 +45,7 @@ def test_processor_and_storage() -> None:
             exif_data = piexif.load(str(live_path))
             assert exif_data["Exif"][piexif.ExifIFD.DateTimeOriginal] == b"1990:07:01 12:00:00"
             desc = exif_data["0th"][piexif.ImageIFD.ImageDescription].decode("utf-8")
-            assert "July 1990" in desc and "Beach trip" in desc
+            assert "July 1990" in desc and "Beach trip" in desc and "Germany" in desc
     finally:
         sim_path.unlink(missing_ok=True)
 
@@ -89,4 +94,4 @@ def test_api_flow() -> None:
 if __name__ == "__main__":
     test_processor_and_storage()
     test_api_flow()
-    print("ALL OPUS TESTS PASSED!")
+    print("ALL PUFFIN TESTS PASSED!")

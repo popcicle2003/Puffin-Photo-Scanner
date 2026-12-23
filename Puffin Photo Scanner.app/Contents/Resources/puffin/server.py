@@ -1,4 +1,4 @@
-"""FastAPI backend server for OPUS."""
+"""FastAPI backend server for Puffin Photo Scanner."""
 
 from __future__ import annotations
 
@@ -14,28 +14,28 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from opus import __version__
-from opus.config import AppConfig, load_config, save_config
-from opus.gemini_restore import describe_photo_with_gemini, restore_photo_with_gemini
-from opus.processor import (
+from puffin import __version__
+from puffin.config import AppConfig, load_config, save_config
+from puffin.gemini_restore import describe_photo_with_gemini, restore_photo_with_gemini
+from puffin.processor import (
     EditParams,
     check_date_consistency,
     parse_natural_date,
     process_image,
     render_jpeg_bytes,
 )
-from opus.scanner import (
+from puffin.scanner import (
     STAGING_DIR,
     ScanQueue,
     detect_plustek_z300,
     generate_simulated_scan,
 )
-from opus.storage import list_boxes, list_dividers, save_scan_pair
-from opus.updater import apply_update, check_for_updates
+from puffin.storage import list_boxes, list_dividers, save_scan_pair
+from puffin.updater import apply_update, check_for_updates
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
-app = FastAPI(title="OPUS — Open Photo Universal Scanner", version=__version__)
+app = FastAPI(title="Puffin Photo Scanner", version=__version__)
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 
 config: AppConfig = load_config()

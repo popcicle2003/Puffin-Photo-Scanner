@@ -1,6 +1,7 @@
 .venv/
+Puffin Photo Scanner.app/Contents/Resources/.venv/
 __pycache__/
 *.pyc
-.opus_staging/
-opus_config.json
+.puffin_staging/
+puffin_config.json
 .DS_Store

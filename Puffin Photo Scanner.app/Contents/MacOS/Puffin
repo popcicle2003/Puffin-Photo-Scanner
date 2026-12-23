@@ -1,7 +1,7 @@
 #!/bin/zsh
-# Resolve OPUS.app/Contents/MacOS -> project root
-APP_ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
-cd "$APP_ROOT" || exit 1
+# Resolve Puffin Photo Scanner.app/Contents/Resources
+RES_DIR="$(cd "$(dirname "$0")/../Resources" && pwd)"
+cd "$RES_DIR" || exit 1
 
 if [ ! -d ".venv" ]; then
   /usr/bin/python3 -m venv .venv

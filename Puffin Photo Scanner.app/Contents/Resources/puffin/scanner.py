@@ -13,10 +13,10 @@ from typing import Dict, List, Optional
 import cv2
 import numpy as np
 
-from opus.processor import EditParams
+from puffin.processor import EditParams
 
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp"}
-STAGING_DIR = Path(__file__).resolve().parent.parent / ".opus_staging"
+STAGING_DIR = Path(__file__).resolve().parent.parent / ".puffin_staging"
 
 
 @dataclass
