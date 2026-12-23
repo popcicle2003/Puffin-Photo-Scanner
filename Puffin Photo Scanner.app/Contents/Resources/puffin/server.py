@@ -90,6 +90,7 @@ class ItemUpdate(BaseModel):
     smart_note: Optional[str] = None
     crop_rect: Optional[List[float]] = None
     clear_crop_rect: Optional[bool] = None
+    clear_restored: Optional[bool] = None
     fine_angle: Optional[float] = None
     exposure: Optional[float] = None
     contrast: Optional[float] = None
@@ -364,7 +365,12 @@ async def upload_scans(files: List[UploadFile] = File(...)) -> dict:
 
 
 @app.get("/api/queue/{item_id}/preview")
-async def preview_item(item_id: str, raw: bool = False, use_restored: bool = True) -> Response:
+async def preview_item(
+    item_id: str,
+    raw: bool = False,
+    use_restored: bool = True,
+    ignore_crop_rect: bool = False,
+) -> Response:
     item = queue.get(item_id)
     if not item:
         raise HTTPException(status_code=404, detail="Queue item not found")
@@ -382,7 +388,24 @@ async def preview_item(item_id: str, raw: bool = False, use_restored: bool = Tru
         data = render_jpeg_bytes(img, quality=90)
         return Response(content=data, media_type="image/jpeg")
 
-    img = process_image(src, item.params)
+    params = item.params
+    if ignore_crop_rect:
+        params = EditParams(
+            auto_crop=False,
+            auto_deskew=params.auto_deskew,
+            auto_rotate=params.auto_rotate,
+            auto_color=params.auto_color,
+            rotation_deg=params.rotation_deg,
+            crop_margin_px=params.crop_margin_px,
+            dpi=params.dpi,
+            crop_rect=None,
+            fine_angle=params.fine_angle,
+            exposure=params.exposure,
+            contrast=params.contrast,
+            warmth=params.warmth,
+            saturation=params.saturation,
+        )
+    img = process_image(src, params)
     data = render_jpeg_bytes(img, quality=90)
     return Response(content=data, media_type="image/jpeg")
 
@@ -427,6 +450,8 @@ async def update_item_params(item_id: str, body: ItemUpdate) -> dict:
         item.params.crop_rect = None
     elif body.crop_rect is not None and len(body.crop_rect) == 4:
         item.params.crop_rect = body.crop_rect
+    if body.clear_restored:
+        item.restored_path = None
     if body.fine_angle is not None:
         item.params.fine_angle = float(body.fine_angle)
     if body.exposure is not None:
@@ -624,8 +649,16 @@ async def history_reedit(hist_id: str) -> dict:
 
 @app.delete("/api/queue/{item_id}")
 async def discard_item(item_id: str) -> dict:
-    queue.remove(item_id)
+    queue.remove(item_id, soft=True)
     return {"ok": True}
+
+
+@app.post("/api/queue/{item_id}/restore-discarded")
+async def restore_discarded_item(item_id: str) -> dict:
+    item = queue.restore_from_trash(item_id)
+    if not item:
+        raise HTTPException(status_code=404, detail="Discarded item not found")
+    return {"item": _serialize_item(item)}
 
 
 @app.get("/api/updates/check")

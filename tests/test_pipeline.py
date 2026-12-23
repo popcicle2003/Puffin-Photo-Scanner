@@ -135,6 +135,13 @@ def test_api_flow() -> None:
     r_del = client.delete(f"/api/queue/{item_id}")
     assert r_del.status_code == 200
 
+    r_undel = client.post(f"/api/queue/{item_id}/restore-discarded")
+    assert r_undel.status_code == 200
+    assert r_undel.json()["item"]["id"] == item_id
+
+    r_del2 = client.delete(f"/api/queue/{item_id}")
+    assert r_del2.status_code == 200
+
 
 if __name__ == "__main__":
     test_processor_and_storage()

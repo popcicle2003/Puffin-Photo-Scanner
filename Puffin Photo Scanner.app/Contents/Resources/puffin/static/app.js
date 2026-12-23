@@ -5,7 +5,9 @@ const state = {
   selectedId: null,
   showRaw: false,
   manualOpen: false,
-  dragCropActive: false,
+  cropMode: false,
+  psCrop: [0.1, 0.1, 0.9, 0.9], // [x1, y1, x2, y2] in 0..1
+  undoStack: [],
   galleryList: [],
   lightboxIdx: -1,
   previewBust: Date.now(),
@@ -152,9 +154,12 @@ function render() {
   $("filmstrip").classList.toggle("hidden", queue.length === 0);
 
   if (item) {
-    $("previewImg").src = `/api/queue/${item.id}/preview?raw=${state.showRaw}&t=${state.previewBust}`;
+    const ignoreCrop = state.cropMode ? "&ignore_crop_rect=true" : "";
+    $("previewImg").src = `/api/queue/${item.id}/preview?raw=${state.showRaw}${ignoreCrop}&t=${state.previewBust}`;
     $("previewBadge").classList.toggle("hidden", !state.showRaw);
     $("btnToggleRaw").textContent = state.showRaw ? "Show Edited" : "Compare Original";
+    $("btnUndo").disabled = state.undoStack.length === 0;
+    $("btnModifyCrop").textContent = state.cropMode ? "✓ Done Crop" : "✂ Modify Crop";
 
     $("itemCrop").checked = !!item.params.auto_crop;
     $("itemDeskew").checked = !!item.params.auto_deskew;
@@ -336,9 +341,69 @@ async function saveConfigPatch(patch) {
   render();
 }
 
-async function updateCurrentItem(patch) {
+function pushUndoSnapshot(kind, item) {
+  if (!item) return;
+  state.undoStack.push({
+    kind, // "params" | "restore" | "discard"
+    itemId: item.id,
+    snapshot: JSON.parse(JSON.stringify(item)),
+  });
+  if (state.undoStack.length > 30) state.undoStack.shift();
+}
+
+async function performUndo() {
+  const entry = state.undoStack.pop();
+  if (!entry) return;
+  if (entry.kind === "discard") {
+    const res = await api(`/api/queue/${entry.itemId}/restore-discarded`, { method: "POST" });
+    state.selectedId = res.item.id;
+    state.previewBust = Date.now();
+    await refreshState();
+    switchTab("edit");
+    showToast("Restored discarded photo");
+    return;
+  }
+  const s = entry.snapshot;
+  const p = s.params;
+  const patch = {
+    auto_crop: p.auto_crop,
+    auto_deskew: p.auto_deskew,
+    auto_rotate: p.auto_rotate,
+    auto_color: p.auto_color,
+    rotation_deg: p.rotation_deg,
+    fine_angle: p.fine_angle || 0,
+    exposure: p.exposure || 0,
+    contrast: p.contrast || 0,
+    warmth: p.warmth || 0,
+    saturation: p.saturation || 0,
+    box_name: s.box_name,
+    divider_name: s.divider_name,
+    date_taken: s.date_taken,
+    fuzzy_date: s.fuzzy_date,
+    location: s.location,
+    keywords: s.keywords,
+    description: s.description,
+  };
+  if (p.crop_rect) patch.crop_rect = p.crop_rect;
+  else patch.clear_crop_rect = true;
+  if (entry.kind === "restore" && !s.has_restored) {
+    patch.clear_restored = true;
+  }
+  await api(`/api/queue/${entry.itemId}/params`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(patch),
+  });
+  state.selectedId = entry.itemId;
+  state.previewBust = Date.now();
+  await refreshState();
+  showToast("Undid last change");
+}
+
+async function updateCurrentItem(patch, recordUndo = true) {
   const item = getSelectedItem();
   if (!item) return;
+  if (recordUndo) pushUndoSnapshot("params", item);
   const res = await api(`/api/queue/${item.id}/params`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -431,8 +496,9 @@ async function acceptCurrent() {
 async function discardCurrent() {
   const item = getSelectedItem();
   if (!item) return;
+  pushUndoSnapshot("discard", item);
   await api(`/api/queue/${item.id}`, { method: "DELETE" });
-  showToast("Discarded scan");
+  showToast("Discarded scan (⌘Z to undo)");
   await refreshState();
 }
 
@@ -452,74 +518,88 @@ async function aiDescribeCurrent() {
 async function aiRestoreCurrent() {
   const item = getSelectedItem();
   if (!item) return;
+  pushUndoSnapshot("restore", item);
   $("restoreSpinner").classList.remove("hidden");
   try {
     await api(`/api/queue/${item.id}/restore`, { method: "POST" });
     state.previewBust = Date.now();
     await refreshState();
-    showToast("Gemini AI restoration complete!");
+    showToast("Gemini AI restoration complete! (⌘Z to revert)");
   } catch (e) {
+    state.undoStack.pop();
     showToast(e.message, 4500);
   } finally {
     $("restoreSpinner").classList.add("hidden");
   }
 }
 
-function setupDragCrop() {
-  const frame = $("previewFrame");
-  const overlay = $("cropOverlay");
+function positionPsCropBox() {
+  const box = $("psCropBox");
   const img = $("previewImg");
-  let startPt = null;
+  const frame = $("previewFrame");
+  if (!state.cropMode) {
+    box.classList.add("hidden");
+    return;
+  }
+  const r = img.getBoundingClientRect();
+  const f = frame.getBoundingClientRect();
+  if (r.width < 20 || r.height < 20) return;
 
-  frame.onmousedown = (e) => {
-    if (!state.dragCropActive) return;
-    const rect = img.getBoundingClientRect();
-    if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) return;
-    startPt = { x: e.clientX, y: e.clientY, rect };
-    overlay.style.left = `${e.clientX - frame.getBoundingClientRect().left}px`;
-    overlay.style.top = `${e.clientY - frame.getBoundingClientRect().top}px`;
-    overlay.style.width = "0px";
-    overlay.style.height = "0px";
-    overlay.classList.remove("hidden");
+  const [x1, y1, x2, y2] = state.psCrop;
+  box.style.left = `${r.left - f.left + x1 * r.width}px`;
+  box.style.top = `${r.top - f.top + y1 * r.height}px`;
+  box.style.width = `${(x2 - x1) * r.width}px`;
+  box.style.height = `${(y2 - y1) * r.height}px`;
+  box.classList.remove("hidden");
+}
+
+function setupDragCrop() {
+  const box = $("psCropBox");
+  const img = $("previewImg");
+  let drag = null;
+
+  box.onmousedown = (e) => {
+    if (!state.cropMode || e.target.closest(".ps-crop-bar")) return;
+    e.preventDefault();
+    const dir = e.target.dataset?.dir || "move";
+    drag = {
+      dir,
+      startX: e.clientX,
+      startY: e.clientY,
+      startCrop: [...state.psCrop],
+      imgRect: img.getBoundingClientRect(),
+    };
   };
 
   window.addEventListener("mousemove", (e) => {
-    if (!startPt) return;
-    const fRect = frame.getBoundingClientRect();
-    const x1 = Math.max(startPt.rect.left, Math.min(startPt.x, e.clientX));
-    const y1 = Math.max(startPt.rect.top, Math.min(startPt.y, e.clientY));
-    const x2 = Math.min(startPt.rect.right, Math.max(startPt.x, e.clientX));
-    const y2 = Math.min(startPt.rect.bottom, Math.max(startPt.y, e.clientY));
-    overlay.style.left = `${x1 - fRect.left}px`;
-    overlay.style.top = `${y1 - fRect.top}px`;
-    overlay.style.width = `${x2 - x1}px`;
-    overlay.style.height = `${y2 - y1}px`;
-  });
+    if (!drag) return;
+    const dx = (e.clientX - drag.startX) / drag.imgRect.width;
+    const dy = (e.clientY - drag.startY) / drag.imgRect.height;
+    let [x1, y1, x2, y2] = drag.startCrop;
+    const minSize = 0.08;
 
-  window.addEventListener("mouseup", async (e) => {
-    if (!startPt) return;
-    const r = startPt.rect;
-    const x1 = Math.max(r.left, Math.min(startPt.x, e.clientX));
-    const y1 = Math.max(r.top, Math.min(startPt.y, e.clientY));
-    const x2 = Math.min(r.right, Math.max(startPt.x, e.clientX));
-    const y2 = Math.min(r.bottom, Math.max(startPt.y, e.clientY));
-    startPt = null;
-    overlay.classList.add("hidden");
-    state.dragCropActive = false;
-    frame.classList.remove("cropping");
-    $("btnStartDragCrop").textContent = "✂ Draw Crop on Photo";
-
-    if (x2 - x1 > 16 && y2 - y1 > 16) {
-      const norm = [
-        Number(((x1 - r.left) / r.width).toFixed(4)),
-        Number(((y1 - r.top) / r.height).toFixed(4)),
-        Number(((x2 - r.left) / r.width).toFixed(4)),
-        Number(((y2 - r.top) / r.height).toFixed(4)),
-      ];
-      await updateCurrentItem({ crop_rect: norm });
-      showToast("Custom crop applied!");
+    if (drag.dir === "move") {
+      const w = x2 - x1;
+      const h = y2 - y1;
+      x1 = Math.max(0, Math.min(1 - w, x1 + dx));
+      y1 = Math.max(0, Math.min(1 - h, y1 + dy));
+      x2 = x1 + w;
+      y2 = y1 + h;
+    } else {
+      if (drag.dir.includes("w")) x1 = Math.max(0, Math.min(x2 - minSize, x1 + dx));
+      if (drag.dir.includes("e")) x2 = Math.min(1, Math.max(x1 + minSize, x2 + dx));
+      if (drag.dir.includes("n")) y1 = Math.max(0, Math.min(y2 - minSize, y1 + dy));
+      if (drag.dir.includes("s")) y2 = Math.min(1, Math.max(y1 + minSize, y2 + dy));
     }
+    state.psCrop = [x1, y1, x2, y2];
+    positionPsCropBox();
   });
+
+  window.addEventListener("mouseup", () => {
+    drag = null;
+  });
+  $("previewImg").addEventListener("load", positionPsCropBox);
+  window.addEventListener("resize", positionPsCropBox);
 }
 
 const TOUR_STEPS = [
@@ -666,19 +746,22 @@ function renderWelcomeDevices() {
       fallback: "🖨️",
     });
   }
+  const BLUE_FOLDER_SVG = `<svg width="20" height="20" viewBox="0 0 24 24" fill="#2563eb"><path d="M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg>`;
+  const USB_SCANNER_SVG = `<svg width="20" height="20" viewBox="0 0 24 24" fill="#2563eb"><path d="M19.8 10.7L4.2 5l-.7 1.9L17.6 12H5c-1.1 0-2 .9-2 2v4c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2v-5.5c0-.8-.5-1.6-1.2-1.8zM7 17H5v-2h2v2z"/></svg>`;
+
   if (usbConnected) {
     devices.push({
       name: state.data.scanner.model || "Plustek ePhoto Z300",
       sub: "USB Photo Scanner",
       icon_url: "",
-      fallback: "📷",
+      svg: USB_SCANNER_SVG,
     });
   }
   devices.push({
     name: "Hot-Folder & Local File Drop",
     sub: "Always ready — drop JPG/PNG/TIFF files anytime",
     icon_url: "",
-    fallback: "📁",
+    svg: BLUE_FOLDER_SVG,
   });
 
   const hwCount = scanners.length + (usbConnected ? 1 : 0);
@@ -693,7 +776,7 @@ function renderWelcomeDevices() {
         ${
           d.icon_url
             ? `<img class="welcome-device-icon" src="${d.icon_url}" alt="" onerror="this.style.display='none'" />`
-            : `<div class="welcome-device-fallback">${d.fallback}</div>`
+            : `<div class="welcome-device-fallback">${d.svg || "🖨️"}</div>`
         }
         <div>
           <div style="font-weight:600;font-size:13px;">${d.name}</div>
@@ -708,7 +791,7 @@ function renderWelcomeStep() {
   $("wStep1").classList.toggle("hidden", _welcomeStep !== 1);
   $("wStep2").classList.toggle("hidden", _welcomeStep !== 2);
   $("wStep3").classList.toggle("hidden", _welcomeStep !== 3);
-  $("btnWelcomePrev").disabled = _welcomeStep === 1;
+  $("btnWelcomePrev").classList.toggle("hidden", _welcomeStep === 1);
   $("btnWelcomeNext").classList.toggle("hidden", _welcomeStep === 3);
   $("btnWelcomeLaunchTour").classList.toggle("hidden", _welcomeStep !== 3);
   if (_welcomeStep === 2) renderWelcomeDevices();
@@ -926,17 +1009,35 @@ function initApp() {
   $("itemRotate").onchange = (e) => updateCurrentItem({ auto_rotate: e.target.checked });
   $("itemColor").onchange = (e) => updateCurrentItem({ auto_color: e.target.checked });
 
-  // Manual Edit Drawer
+  // Manual Edit Drawer & Photoshop Crop Box
+  $("btnUndo").onclick = performUndo;
   $("btnToggleManualEdit").onclick = () => {
     state.manualOpen = !state.manualOpen;
     render();
   };
-  $("btnStartDragCrop").onclick = () => {
-    state.dragCropActive = !state.dragCropActive;
-    $("previewFrame").classList.toggle("cropping", state.dragCropActive);
-    $("btnStartDragCrop").textContent = state.dragCropActive ? "Click & Drag on Photo..." : "✂ Draw Crop on Photo";
+  $("btnModifyCrop").onclick = () => {
+    const it = getSelectedItem();
+    if (!it) return;
+    state.cropMode = !state.cropMode;
+    if (state.cropMode) {
+      state.psCrop = it.params.crop_rect ? [...it.params.crop_rect] : [0.08, 0.08, 0.92, 0.92];
+    }
+    state.previewBust = Date.now();
+    render();
   };
-  $("btnClearCropRect").onclick = () => updateCurrentItem({ clear_crop_rect: true });
+  $("btnApplyPsCrop").onclick = async () => {
+    state.cropMode = false;
+    $("psCropBox").classList.add("hidden");
+    const norm = state.psCrop.map((v) => Number(v.toFixed(4)));
+    await updateCurrentItem({ crop_rect: norm });
+    showToast("Crop updated!");
+  };
+  $("btnCancelPsCrop").onclick = () => {
+    state.cropMode = false;
+    $("psCropBox").classList.add("hidden");
+    state.previewBust = Date.now();
+    render();
+  };
   $("btnResetManual").onclick = () =>
     updateCurrentItem({
       clear_crop_rect: true,
@@ -989,12 +1090,21 @@ function initApp() {
       return;
     }
     if (state.activeTab !== "edit") return;
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
+      e.preventDefault();
+      performUndo();
+      return;
+    }
     const tag = (document.activeElement?.tagName || "").toLowerCase();
     if (tag === "input" || tag === "textarea" || tag === "select") return;
     const item = getSelectedItem();
     if (!item) return;
 
-    if (e.key === "Enter") { e.preventDefault(); acceptCurrent(); }
+    if (e.key === "Enter") {
+      e.preventDefault();
+      if (state.cropMode) $("btnApplyPsCrop").click();
+      else acceptCurrent();
+    }
     else if (e.key.toLowerCase() === "r") { updateCurrentItem({ rotation_deg: (item.params.rotation_deg + 90) % 360 }); }
     else if (e.key.toLowerCase() === "c") { updateCurrentItem({ auto_crop: !item.params.auto_crop }); }
     else if (e.key.toLowerCase() === "e") { updateCurrentItem({ auto_color: !item.params.auto_color }); }

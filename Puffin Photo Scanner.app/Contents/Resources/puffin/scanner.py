@@ -44,6 +44,7 @@ class ScanQueue:
         STAGING_DIR.mkdir(parents=True, exist_ok=True)
         self.items: Dict[str, QueueItem] = {}
         self.order: List[str] = []
+        self.trash: Dict[str, QueueItem] = {}
         self._seen_hot_files: set[str] = set()
 
     def add_file(
@@ -96,16 +97,27 @@ class ScanQueue:
     def get(self, item_id: str) -> Optional[QueueItem]:
         return self.items.get(item_id)
 
-    def remove(self, item_id: str) -> None:
+    def remove(self, item_id: str, soft: bool = False) -> None:
         item = self.items.pop(item_id, None)
         if item_id in self.order:
             self.order.remove(item_id)
+        if item and soft:
+            self.trash[item_id] = item
+            return
         if item:
             for p_str in (item.source_path, item.restored_path):
                 if p_str:
                     p = Path(p_str)
                     if p.exists() and p.parent == STAGING_DIR:
                         p.unlink(missing_ok=True)
+
+    def restore_from_trash(self, item_id: str) -> Optional[QueueItem]:
+        item = self.trash.pop(item_id, None)
+        if not item:
+            return None
+        self.items[item.id] = item
+        self.order.append(item.id)
+        return item
 
     def list_items(self) -> List[QueueItem]:
         return [self.items[i] for i in self.order if i in self.items]

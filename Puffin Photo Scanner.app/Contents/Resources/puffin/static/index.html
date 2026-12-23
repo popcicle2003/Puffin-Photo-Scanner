@@ -154,12 +154,14 @@
         <div class="canvas-pane">
           <div class="canvas-toolbar">
             <div class="tool-group">
+              <button class="btn btn-ghost btn-sm" id="btnUndo" title="Undo last edit, crop, AI restore, or discard (⌘Z)" disabled>↩ Undo (⌘Z)</button>
               <button class="btn btn-ghost btn-sm" id="btnToggleRaw" title="Toggle between your untouched negative and the edited preview">Compare Original</button>
               <button class="btn btn-ghost btn-sm" id="btnRotateLeft" title="Rotate 90° counter-clockwise">↺ 90°</button>
               <button class="btn btn-ghost btn-sm" id="btnRotateRight" title="Rotate 90° clockwise (Shortcut: R)">↻ 90° (R)</button>
             </div>
             <div class="tool-group">
               <label class="chk-pill" title="Toggle automatic border cropping (Shortcut: C)"><input type="checkbox" id="itemCrop" /> Crop (C)</label>
+              <button class="btn btn-secondary btn-sm" id="btnModifyCrop" title="Adjust crop edges &amp; corners on the full scanned bed (Lightroom/Photoshop style)">✂ Modify Crop</button>
               <label class="chk-pill" title="Toggle automatic tilt straightening"><input type="checkbox" id="itemDeskew" /> Deskew</label>
               <label class="chk-pill" title="Toggle automatic upright orientation"><input type="checkbox" id="itemRotate" /> Auto-Rotate</label>
               <label class="chk-pill" title="Toggle local fade &amp; color-cast correction (Shortcut: E)"><input type="checkbox" id="itemColor" /> Color Fix (E)</label>
@@ -174,7 +176,23 @@
           <div class="preview-stage">
             <div class="preview-frame" id="previewFrame">
               <img id="previewImg" alt="Scan preview" draggable="false" />
-              <div class="crop-overlay hidden" id="cropOverlay"></div>
+              <!-- Photoshop / Lightroom Crop Box with Rule-of-Thirds & Edge/Corner Handles -->
+              <div class="ps-crop-box hidden" id="psCropBox">
+                <div class="ps-grid-v1"></div><div class="ps-grid-v2"></div>
+                <div class="ps-grid-h1"></div><div class="ps-grid-h2"></div>
+                <div class="ps-handle nw" data-dir="nw"></div>
+                <div class="ps-handle ne" data-dir="ne"></div>
+                <div class="ps-handle sw" data-dir="sw"></div>
+                <div class="ps-handle se" data-dir="se"></div>
+                <div class="ps-edge n" data-dir="n"></div>
+                <div class="ps-edge s" data-dir="s"></div>
+                <div class="ps-edge w" data-dir="w"></div>
+                <div class="ps-edge e" data-dir="e"></div>
+                <div class="ps-crop-bar">
+                  <button class="btn btn-success btn-sm" id="btnApplyPsCrop">✓ Apply Crop</button>
+                  <button class="btn btn-ghost btn-sm" id="btnCancelPsCrop">Cancel</button>
+                </div>
+              </div>
               <div class="preview-badge hidden" id="previewBadge">ORIGINAL NEGATIVE</div>
               <div class="spinner-overlay hidden" id="restoreSpinner">
                 <div class="spinner"></div>
@@ -188,30 +206,26 @@
                 <strong>Manual Edit</strong>
                 <button class="btn btn-ghost btn-sm" id="btnResetManual" title="Reset all manual adjustments">Reset</button>
               </div>
-              <div class="manual-crop-box">
-                <button class="btn btn-secondary btn-sm" id="btnStartDragCrop" title="Click and drag directly on the photo to set a custom crop">✂ Draw Crop on Photo</button>
-                <button class="btn btn-ghost btn-sm" id="btnClearCropRect" title="Remove custom crop box">Clear Crop</button>
-              </div>
-              <label title="Fine-tune rotation between -15° and +15°">
-                Straighten (<span id="valAngle">0°</span>)
+              <div class="slider-group" title="Fine-tune rotation between -15° and +15°">
+                <div class="slider-head"><span>Straighten</span><span class="slider-val" id="valAngle">0°</span></div>
                 <input type="range" id="slAngle" min="-15" max="15" step="0.5" value="0" />
-              </label>
-              <label title="Adjust overall photo brightness">
-                Exposure (<span id="valExposure">0</span>)
+              </div>
+              <div class="slider-group" title="Adjust overall photo brightness">
+                <div class="slider-head"><span>Exposure</span><span class="slider-val" id="valExposure">0</span></div>
                 <input type="range" id="slExposure" min="-50" max="50" step="1" value="0" />
-              </label>
-              <label title="Adjust light/dark tonal separation">
-                Contrast (<span id="valContrast">0</span>)
+              </div>
+              <div class="slider-group" title="Adjust light/dark tonal separation">
+                <div class="slider-head"><span>Contrast</span><span class="slider-val" id="valContrast">0</span></div>
                 <input type="range" id="slContrast" min="-50" max="50" step="1" value="0" />
-              </label>
-              <label title="Shift white balance cooler (blue) or warmer (amber)">
-                White Balance (<span id="valWarmth">0</span>)
+              </div>
+              <div class="slider-group" title="Shift white balance cooler (blue) or warmer (amber)">
+                <div class="slider-head"><span>White Balance</span><span class="slider-val" id="valWarmth">0</span></div>
                 <input type="range" id="slWarmth" min="-50" max="50" step="1" value="0" />
-              </label>
-              <label title="Boost or reduce color intensity">
-                Saturation (<span id="valSaturation">0</span>)
+              </div>
+              <div class="slider-group" title="Boost or reduce color intensity">
+                <div class="slider-head"><span>Saturation</span><span class="slider-val" id="valSaturation">0</span></div>
                 <input type="range" id="slSaturation" min="-50" max="50" step="1" value="0" />
-              </label>
+              </div>
             </aside>
           </div>
 

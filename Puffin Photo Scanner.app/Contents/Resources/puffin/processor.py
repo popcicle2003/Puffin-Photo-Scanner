@@ -263,20 +263,28 @@ def _auto_orient_90(bgr: np.ndarray) -> np.ndarray:
             faces = detector.featuresInImage_(ci_img) or []
             score = 0
             for f in faces:
-                # Verify eye-above-mouth geometry in CoreImage coordinates (+Y is up)
+                # Verify upright eye-above-mouth geometry in CoreImage coordinates (+Y is up)
                 has_eyes = bool(f.hasLeftEyePosition() or f.hasRightEyePosition())
                 has_mouth = bool(f.hasMouthPosition())
                 if has_eyes and has_mouth:
-                    eye_y = (
-                        f.leftEyePosition().y
-                        if f.hasLeftEyePosition()
-                        else f.rightEyePosition().y
-                    )
-                    mouth_y = f.mouthPosition().y
-                    if eye_y > mouth_y:
-                        score += 4  # Strong upright face confirmation
+                    if f.hasLeftEyePosition() and f.hasRightEyePosition():
+                        eye_x = (f.leftEyePosition().x + f.rightEyePosition().x) / 2.0
+                        eye_y = (f.leftEyePosition().y + f.rightEyePosition().y) / 2.0
+                    elif f.hasLeftEyePosition():
+                        eye_x, eye_y = f.leftEyePosition().x, f.leftEyePosition().y
                     else:
-                        score -= 2  # Upside-down false positive
+                        eye_x, eye_y = f.rightEyePosition().x, f.rightEyePosition().y
+                    mouth_x = f.mouthPosition().x
+                    mouth_y = f.mouthPosition().y
+                    dy = eye_y - mouth_y
+                    dx = abs(eye_x - mouth_x)
+                    # Eyes must be strictly above mouth (dy > dx) so sideways faces never score positive
+                    if dy > max(4.0, dx * 0.9):
+                        score += 5
+                    else:
+                        score -= 3
+                elif f.hasFaceAngle() and abs(float(f.faceAngle())) < 30.0:
+                    score += 2
                 else:
                     score += 1
             if score > best_score:
