@@ -10,8 +10,12 @@ import uvicorn
 import webview
 
 HOST = "127.0.0.1"
-PORT = 8765
-URL = f"http://{HOST}:{PORT}"
+
+
+def _find_free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind((HOST, 0))
+        return int(s.getsockname()[1])
 
 
 def _wait_for_server(host: str, port: int, timeout: float = 10.0) -> None:
@@ -24,8 +28,8 @@ def _wait_for_server(host: str, port: int, timeout: float = 10.0) -> None:
             time.sleep(0.1)
 
 
-def _start_server() -> None:
-    uvicorn.run("puffin.server:app", host=HOST, port=PORT, log_level="warning")
+def _start_server(port: int) -> None:
+    uvicorn.run("puffin.server:app", host=HOST, port=port, log_level="warning")
 
 
 def _set_macos_app_name(name: str = "Puffin Photo Scanner") -> None:
@@ -42,12 +46,14 @@ def _set_macos_app_name(name: str = "Puffin Photo Scanner") -> None:
 
 def main() -> None:
     _set_macos_app_name("Puffin Photo Scanner")
-    t = threading.Thread(target=_start_server, daemon=True)
+    port = _find_free_port()
+    url = f"http://{HOST}:{port}"
+    t = threading.Thread(target=_start_server, args=(port,), daemon=True)
     t.start()
-    _wait_for_server(HOST, PORT)
+    _wait_for_server(HOST, port)
     webview.create_window(
         "Puffin Photo Scanner",
-        URL,
+        url,
         width=1340,
         height=880,
         min_size=(960, 640),

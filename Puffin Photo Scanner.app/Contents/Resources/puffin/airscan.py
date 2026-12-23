@@ -135,10 +135,12 @@ async def discover_escl_scanners() -> List[Dict]:
                 info["model"] = caps["model"]
                 info["max_width"] = caps["max_width"]
                 info["max_height"] = caps["max_height"]
+                info["resolutions"] = caps.get("resolutions", [300])
             except Exception:
                 info["model"] = info["name"]
                 info["max_width"] = 2550
                 info["max_height"] = 3508
+                info["resolutions"] = [300]
             found.append(info)
 
     return found
