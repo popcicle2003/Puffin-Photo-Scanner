@@ -36,7 +36,7 @@ def _run_dnssd_browse(regtype: str, timeout: float = 1.6) -> List[str]:
         if " Add " in line and regtype in line:
             parts = line.split(regtype, 1)
             if len(parts) == 2:
-                svc = parts[1].strip()
+                svc = parts[1].lstrip(". \t").strip()
                 if svc and svc not in names:
                     names.append(svc)
     return names
