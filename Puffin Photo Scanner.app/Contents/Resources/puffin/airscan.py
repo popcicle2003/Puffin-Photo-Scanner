@@ -101,10 +101,19 @@ async def fetch_capabilities(base_url: str) -> dict:
     model = _find_text("MakeAndModel", "Network AirScan Scanner")
     max_w = int(_find_text("MaxWidth", "2550"))
     max_h = int(_find_text("MaxHeight", "3508"))
+
+    resolutions: List[int] = []
+    for el in root.iter():
+        if el.tag.endswith("XResolution") and el.text and el.text.strip().isdigit():
+            val = int(el.text.strip())
+            if val not in resolutions:
+                resolutions.append(val)
+
     return {
         "model": model,
         "max_width": max_w,
         "max_height": max_h,
+        "resolutions": sorted(resolutions) if resolutions else [300],
         "base_url": base_url.rstrip("/"),
     }
 
@@ -135,6 +144,21 @@ async def discover_escl_scanners() -> List[Dict]:
     return found
 
 
+async def _cleanup_lingering_jobs(client: httpx.AsyncClient, base: str) -> None:
+    """If the scanner has a stuck/canceled job in ScannerStatus, delete it."""
+    try:
+        st_resp = await client.get(f"{base}/ScannerStatus")
+        if st_resp.status_code != 200:
+            return
+        root = ET.fromstring(st_resp.text)
+        for el in root.iter():
+            if el.tag.endswith("JobUri") and el.text:
+                job_uri = urljoin(f"{base}/", el.text.strip())
+                await client.delete(job_uri)
+    except Exception:
+        pass
+
+
 async def scan_escl_platen(
     base_url: str,
     staging_dir: Path,
@@ -148,13 +172,16 @@ async def scan_escl_platen(
         caps = await fetch_capabilities(base)
         max_w = caps["max_width"]
         max_h = caps["max_height"]
+        supported = caps.get("resolutions") or [300]
+        if dpi not in supported:
+            dpi = min(supported, key=lambda r: abs(r - dpi))
     except Exception:
         max_w, max_h = 2550, 3508
 
     xml_payload = f"""<?xml version="1.0" encoding="UTF-8"?>
 <scan:ScanSettings xmlns:pwg="http://www.pwg.org/schemas/2010/12/sm"
                    xmlns:scan="http://schemas.hp.com/imaging/escl/2011/05/03">
-  <pwg:Version>2.5</pwg:Version>
+  <pwg:Version>2.6</pwg:Version>
   <pwg:ScanRegions>
     <pwg:ScanRegion>
       <pwg:XOffset>0</pwg:XOffset>
@@ -177,6 +204,16 @@ async def scan_escl_platen(
             content=xml_payload.encode("utf-8"),
             headers={"Content-Type": "text/xml"},
         )
+        # If scanner returned 500/503 (e.g., lingering/canceled job), clean up & retry once
+        if job_resp.status_code in (500, 503):
+            await _cleanup_lingering_jobs(client, base)
+            await asyncio.sleep(1.5)
+            job_resp = await client.post(
+                f"{base}/ScanJobs",
+                content=xml_payload.encode("utf-8"),
+                headers={"Content-Type": "text/xml"},
+            )
+
         if job_resp.status_code not in (200, 201):
             raise RuntimeError(f"Scanner rejected scan job ({job_resp.status_code}): {job_resp.text[:200]}")
 
@@ -186,16 +223,23 @@ async def scan_escl_platen(
         job_url = urljoin(f"{base}/", location)
         doc_url = f"{job_url.rstrip('/')}/NextDocument"
 
-        # Poll NextDocument while scanner warms up / scans
-        for _ in range(30):
-            doc_resp = await client.get(doc_url)
-            if doc_resp.status_code == 200 and doc_resp.content:
-                out_path = staging_dir / f"airscan_{uuid.uuid4().hex[:8]}.jpg"
-                out_path.write_bytes(doc_resp.content)
-                return out_path
-            if doc_resp.status_code in (503, 404):
-                await asyncio.sleep(1.0)
-                continue
-            raise RuntimeError(f"Scanner document error ({doc_resp.status_code})")
-
-    raise RuntimeError("Timed out waiting for scanned image from network scanner.")
+        try:
+            for _ in range(30):
+                doc_resp = await client.get(doc_url)
+                if doc_resp.status_code == 200 and doc_resp.content:
+                    out_path = staging_dir / f"airscan_{uuid.uuid4().hex[:8]}.jpg"
+                    out_path.write_bytes(doc_resp.content)
+                    return out_path
+                if doc_resp.status_code in (503, 404):
+                    await asyncio.sleep(1.0)
+                    continue
+                if doc_resp.status_code in (410, 409):
+                    raise RuntimeError("Scan was canceled on the printer.")
+                raise RuntimeError(f"Scanner document error ({doc_resp.status_code})")
+            raise RuntimeError("Timed out waiting for scanned image from network scanner.")
+        except Exception:
+            try:
+                await client.delete(job_url)
+            except Exception:
+                pass
+            raise
