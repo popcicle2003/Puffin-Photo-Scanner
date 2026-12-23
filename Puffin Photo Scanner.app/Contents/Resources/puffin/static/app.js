@@ -108,7 +108,6 @@ function render() {
 
   // Queue & Editor
   const queue = d.queue || [];
-  const history = d.history || [];
   const item = getSelectedItem();
   state.selectedId = item ? item.id : null;
 
