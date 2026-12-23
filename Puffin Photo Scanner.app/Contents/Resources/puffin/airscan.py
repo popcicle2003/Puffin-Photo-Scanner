@@ -204,8 +204,8 @@ async def scan_escl_platen(
             content=xml_payload.encode("utf-8"),
             headers={"Content-Type": "text/xml"},
         )
-        # If scanner returned 500/503 (e.g., lingering/canceled job), clean up & retry once
-        if job_resp.status_code in (500, 503):
+        # If scanner returned 409/500/503 (e.g., lingering/canceled job), clean up & retry once
+        if job_resp.status_code in (409, 500, 503):
             await _cleanup_lingering_jobs(client, base)
             await asyncio.sleep(1.5)
             job_resp = await client.post(
@@ -229,6 +229,11 @@ async def scan_escl_platen(
                 if doc_resp.status_code == 200 and doc_resp.content:
                     out_path = staging_dir / f"airscan_{uuid.uuid4().hex[:8]}.jpg"
                     out_path.write_bytes(doc_resp.content)
+                    # Close completed eSCL job so the next scan doesn't hit 409 Conflict
+                    try:
+                        await client.delete(job_url)
+                    except Exception:
+                        pass
                     return out_path
                 if doc_resp.status_code in (503, 404):
                     await asyncio.sleep(1.0)

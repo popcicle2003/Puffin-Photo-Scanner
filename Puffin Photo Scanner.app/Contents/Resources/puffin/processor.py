@@ -230,13 +230,13 @@ def _auto_orient_90(bgr: np.ndarray) -> np.ndarray:
         return bgr
 
     h, w = bgr.shape[:2]
-    scale = min(1.0, 600.0 / max(h, w))
+    scale = min(1.0, 900.0 / max(h, w))
     small = cv2.resize(bgr, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_AREA)
 
     detector = Quartz.CIDetector.detectorOfType_context_options_(
         Quartz.CIDetectorTypeFace,
         None,
-        {Quartz.CIDetectorAccuracy: Quartz.CIDetectorAccuracyLow},
+        {Quartz.CIDetectorAccuracy: Quartz.CIDetectorAccuracyHigh},
     )
 
     best_deg = 0
