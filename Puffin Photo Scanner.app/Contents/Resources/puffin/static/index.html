@@ -5,11 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Puffin Photo Scanner</title>
   <link rel="icon" type="image/png" href="/static/puffin_logo.png" />
-  <link rel="stylesheet" href="/static/styles.css?v=2" />
+  <link rel="stylesheet" href="/static/styles.css?v=3" />
 </head>
 <body>
   <div id="app" class="app-shell">
-    <!-- Top Bar -->
+    <!-- Top Bar with 3 Logical Tabs -->
     <header class="topbar">
       <div class="brand">
         <img src="/static/puffin_logo.png" alt="Puffin Logo" class="brand-logo" />
@@ -19,70 +19,25 @@
         </div>
       </div>
 
-      <div class="device-pill">
-        <span class="dot" id="scannerDot"></span>
-        <select id="networkScannerSelect" class="device-select" title="Select active scanner or source">
-          <option value="">Searching scanners...</option>
-        </select>
-        <button class="btn btn-ghost btn-sm" id="btnRefreshScanners" title="Refresh Scanners">↻</button>
-      </div>
+      <nav class="main-tabs" role="tablist" aria-label="App Sections">
+        <button class="nav-tab active" id="navTabSetup" title="Configure your scanner, box, date defaults, and start scanning">1. Setup / Scan</button>
+        <button class="nav-tab" id="navTabEdit" title="Review, crop, color-correct, and save queued photos">2. Edit / Process <span class="badge-count hidden" id="navQueueBadge">0</span></button>
+        <button class="nav-tab" id="navTabHistory" title="Browse, search, and re-edit all previously saved photos">3. History / Gallery <span class="badge-count" id="navHistoryBadge">0</span></button>
+      </nav>
 
       <div class="topbar-actions">
-        <button class="btn btn-ghost btn-sm" id="btnHelpGuide" title="Quick Start Guide">Guide</button>
-        <button class="btn btn-ghost btn-sm" id="btnCheckUpdates">Updates</button>
-        <button class="btn btn-ghost btn-sm" id="btnSettings">Settings</button>
+        <div class="device-pill" title="Active scanner or input source">
+          <span class="dot" id="scannerDot"></span>
+          <select id="networkScannerSelect" class="device-select" title="Choose a Wi-Fi/Ethernet AirScan scanner or Hot-Folder">
+            <option value="">Searching scanners...</option>
+          </select>
+          <button class="btn btn-ghost btn-sm" id="btnRefreshScanners" title="Re-scan network for AirScan printers/scanners">↻</button>
+        </div>
+        <button class="btn btn-ghost btn-sm" id="btnHelpGuide" title="Open the Quick-Start Guide">Guide</button>
+        <button class="btn btn-ghost btn-sm" id="btnCheckUpdates" title="Check GitHub for Puffin updates">Updates</button>
+        <button class="btn btn-ghost btn-sm" id="btnSettings" title="Configure folders, Hot-Folder, and Gemini API key">Settings</button>
       </div>
     </header>
-
-    <!-- Pro Context Bar -->
-    <section class="context-bar" id="proContextBar">
-      <div class="context-group">
-        <label>Box / Collection
-          <input type="text" id="ctxBox" list="boxSuggestions" placeholder="e.g. 1990 - Box 1" />
-          <datalist id="boxSuggestions"></datalist>
-        </label>
-        <label>Divider / Month
-          <input type="text" id="ctxDivider" list="dividerSuggestions" placeholder="e.g. 07 - July (optional)" />
-          <datalist id="dividerSuggestions"></datalist>
-        </label>
-        <label>Default Date
-          <input type="text" id="ctxDate" placeholder="1990 or 1990-07-14" />
-        </label>
-        <label>Fuzzy Date Note
-          <input type="text" id="ctxFuzzyDate" placeholder="e.g. Summer 1990" />
-        </label>
-        <label>Location / Trip
-          <input type="text" id="ctxLocation" placeholder="e.g. Germany" />
-        </label>
-        <label>Keywords
-          <input type="text" id="ctxKeywords" placeholder="e.g. castle, travel" />
-        </label>
-        <label>DPI
-          <select id="ctxDpi">
-            <option value="300">300 DPI</option>
-            <option value="600">600 DPI</option>
-          </select>
-        </label>
-      </div>
-
-      <div class="sticky-toggles">
-        <label class="chk"><input type="checkbox" id="stickyCrop" /> Auto-Crop</label>
-        <label class="chk"><input type="checkbox" id="stickyDeskew" /> Auto-Deskew</label>
-        <label class="chk"><input type="checkbox" id="stickyRotate" /> Auto-Rotate</label>
-        <label class="chk"><input type="checkbox" id="stickyColor" /> Auto-Color</label>
-        <label class="chk" title="Auto-identify landmarks & captions with Gemini Flash (~$0.0002/photo)"><input type="checkbox" id="stickyDescribe" /> Auto-ID (Gemini)</label>
-      </div>
-
-      <div class="feed-actions">
-        <label class="chk" title="Auto-split multiple photos placed on a flatbed scanner"><input type="checkbox" id="chkSplitBed" checked /> Split Bed</label>
-        <button class="btn btn-primary" id="btnAirScan">Scan Photo</button>
-        <button class="btn btn-ghost btn-sm" id="btnApplyContext" title="Apply current Box, Divider & Date to all queued photos">Apply to Queue</button>
-        <label class="btn btn-secondary upload-btn">
-          + Add Files
-          <input type="file" id="fileInput" multiple accept="image/*" hidden />
-        </label>
-      </div>
-    </section>
 
     <!-- Session Box Reminder Banner -->
     <div class="session-banner hidden" id="sessionBanner">
@@ -93,122 +48,183 @@
       </div>
     </div>
 
-    <!-- Mom Mode Header -->
-    <section class="mom-bar hidden" id="momContextBar">
-      <div class="mom-box-picker">
-        <span class="mom-label">Which box are we scanning?</span>
-        <input type="text" id="momBoxInput" list="boxSuggestions" placeholder="e.g. 1990 - Family Box" />
-      </div>
-      <div class="feed-actions">
-        <button class="btn btn-primary btn-lg" id="btnMomAirScan">Scan Photo</button>
-        <label class="btn btn-secondary btn-lg upload-btn">
-          + Add Photos
-          <input type="file" id="momFileInput" multiple accept="image/*" hidden />
-        </label>
-      </div>
-    </section>
+    <!-- TAB 1: SETUP / SCAN -->
+    <main class="tab-view" id="viewSetup">
+      <div class="setup-container" id="dropZone">
+        <div class="setup-grid">
+          <!-- Left: Scanner & Feed -->
+          <section class="card">
+            <div class="card-kicker">Scanner &amp; Input</div>
+            <h2 id="homeDeviceTitle">Searching for scanners...</h2>
+            <p class="muted" id="homeDeviceSub">Place 1–4 photos on the flatbed or drop image files anywhere here.</p>
 
-    <!-- Main Workspace -->
-    <main class="workspace" id="dropZone">
-      <!-- Compact Home Dashboard (when queue is empty) -->
-      <div class="home-dashboard" id="emptyState">
-        <div class="home-grid">
-          <div class="home-card">
-            <div class="home-card-kicker">Active Device</div>
-            <h3 id="homeDeviceTitle">Searching for scanners...</h3>
-            <p class="muted" id="homeDeviceSub">Drop photos anywhere on this window, or click Scan Photo to pull from your scanner.</p>
-            <div class="home-card-actions">
-              <button class="btn btn-primary" id="btnHomeScan">Scan Photo</button>
-              <label class="btn btn-secondary upload-btn">
-                Choose Files
-                <input type="file" id="emptyFileInput" multiple accept="image/*" hidden />
+            <div class="inline-controls">
+              <label title="Scan resolution. Locked automatically if your AirScan printer only supports one DPI.">
+                DPI
+                <select id="ctxDpi">
+                  <option value="300">300 DPI</option>
+                  <option value="600">600 DPI</option>
+                </select>
               </label>
-              <button class="btn btn-ghost btn-sm" id="btnEmptySim" title="Test pipeline with a sample vintage scan">Demo Scan</button>
+              <label class="chk-box" title="Automatically detect and split 2–4 separated photos placed on a flatbed scanner into individual items">
+                <input type="checkbox" id="chkSplitBed" checked /> Split Multi-Photo Bed
+              </label>
             </div>
-          </div>
 
-          <div class="home-card">
-            <div class="home-card-kicker">Current Archive Box</div>
-            <h3 id="homeBoxTitle">1990 - Box 1</h3>
-            <p class="muted" id="homeStatsSub">0 photos archived in your library</p>
-            <div class="home-card-actions">
-              <button class="btn btn-ghost btn-sm" id="btnHomeBrowseHistory">View Saved History</button>
+            <div class="card-actions">
+              <button class="btn btn-primary btn-lg" id="btnAirScan" title="Trigger a scan from the selected AirScan network scanner">Scan Photo</button>
+              <label class="btn btn-secondary btn-lg upload-btn" title="Import existing JPG/PNG/TIFF scans from your Mac">
+                Choose Files
+                <input type="file" id="fileInput" multiple accept="image/*" hidden />
+              </label>
+              <button class="btn btn-ghost btn-sm" id="btnEmptySim" title="Generate a tilted, faded sample photo to test Puffin without a scanner">Demo Scan</button>
             </div>
-          </div>
-        </div>
+          </section>
 
-        <div class="onboarding-card" id="onboardingCard">
-          <div class="onboarding-head">
-            <strong>Quick-Start Guide</strong>
-            <button class="btn btn-ghost btn-sm" id="btnDismissGuide">Hide</button>
-          </div>
-          <div class="onboarding-steps">
-            <div class="step-item"><span class="step-num">1</span><div><strong>Set Box & Date:</strong> Enter the box name, default year/month, and trip location once—every photo inherits it.</div></div>
-            <div class="step-item"><span class="step-num">2</span><div><strong>Scan or Drop:</strong> Lay 1–4 photos on your flatbed (with <em>Split Bed</em> on) or feed your Z300, then click <strong>Scan Photo</strong>.</div></div>
-            <div class="step-item"><span class="step-num">3</span><div><strong>Triage Fast:</strong> Use <code>R</code> to rotate, <code>C</code> for crop, <code>E</code> for color, and <code>Enter</code> to save both a live JPEG and an untouched Negative.</div></div>
-          </div>
+          <!-- Right: Box & Metadata Defaults -->
+          <section class="card">
+            <div class="card-kicker">Box &amp; Metadata Defaults</div>
+            <div class="form-grid">
+              <label title="Folder name under Scanned Photos/ and Negatives/ for this box of prints">Box / Collection
+                <input type="text" id="ctxBox" list="boxSuggestions" placeholder="e.g. 1996-1999 Germany" />
+                <datalist id="boxSuggestions"></datalist>
+              </label>
+              <label title="Optional subfolder for an index card or month divider inside the box">Divider / Month
+                <input type="text" id="ctxDivider" list="dividerSuggestions" placeholder="e.g. 07 - July (optional)" />
+                <datalist id="dividerSuggestions"></datalist>
+              </label>
+              <label title="Written into EXIF DateTimeOriginal (supports YYYY, YYYY-MM, or YYYY-MM-DD)">Default Date
+                <input type="text" id="ctxDate" placeholder="1990 or 1990-07-14" />
+              </label>
+              <label title="Human-friendly date note saved in EXIF description (e.g. Summer 1990)">Fuzzy Date Note
+                <input type="text" id="ctxFuzzyDate" placeholder="e.g. Summer 1990" />
+              </label>
+              <label title="Default trip, city, or landmark saved into EXIF Location">Location / Trip
+                <input type="text" id="ctxLocation" placeholder="e.g. Germany" />
+              </label>
+              <label title="Comma-separated EXIF/Spotlight search keywords">Keywords
+                <input type="text" id="ctxKeywords" placeholder="e.g. castle, travel" />
+              </label>
+            </div>
+
+            <div class="sticky-toggles" style="margin-top: 8px;">
+              <label class="chk" title="Automatically trim away the white/black scanner background around the photo"><input type="checkbox" id="stickyCrop" /> Auto-Crop</label>
+              <label class="chk" title="Automatically straighten slightly tilted sheet-fed or flatbed scans"><input type="checkbox" id="stickyDeskew" /> Auto-Deskew</label>
+              <label class="chk" title="Automatically rotate sideways/upside-down photos upright using face &amp; sky detection"><input type="checkbox" id="stickyRotate" /> Auto-Rotate</label>
+              <label class="chk" title="Fast local fade recovery &amp; white-balance correction for vintage prints"><input type="checkbox" id="stickyColor" /> Auto-Color</label>
+              <label class="chk" title="Automatically identify landmarks &amp; suggest captions using Gemini Flash (~$0.0002/photo)"><input type="checkbox" id="stickyDescribe" /> Auto-ID (Gemini)</label>
+            </div>
+
+            <div class="card-actions" style="margin-top: 6px;">
+              <button class="btn btn-ghost btn-sm" id="btnApplyContext" title="Update all currently queued photos with these Box, Divider, Date, Location &amp; Keyword defaults">Apply Defaults to Queue</button>
+            </div>
+          </section>
         </div>
       </div>
+    </main>
 
-      <!-- Pro Editor View -->
-      <div class="pro-editor hidden" id="proEditor">
+    <!-- TAB 2: EDIT / PROCESS -->
+    <main class="tab-view hidden" id="viewEdit">
+      <div class="edit-empty hidden" id="editEmptyState">
+        <h3>No photos in queue</h3>
+        <p class="muted">Go to <strong>1. Setup / Scan</strong> to scan or drop photos, or open <strong>3. History / Gallery</strong> to re-edit a saved photo.</p>
+        <button class="btn btn-primary" id="btnGoToSetup">Go to Setup / Scan</button>
+      </div>
+
+      <div class="pro-editor" id="proEditor">
         <div class="canvas-pane">
           <div class="canvas-toolbar">
             <div class="tool-group">
-              <button class="btn btn-ghost btn-sm" id="btnToggleRaw" title="Hold or click to compare original negative">Compare Original</button>
-              <button class="btn btn-ghost btn-sm" id="btnRotateLeft" title="Rotate Left">↺ 90°</button>
-              <button class="btn btn-ghost btn-sm" id="btnRotateRight" title="Rotate Right (R)">↻ 90° (R)</button>
+              <button class="btn btn-ghost btn-sm" id="btnToggleRaw" title="Toggle between your untouched negative and the edited preview">Compare Original</button>
+              <button class="btn btn-ghost btn-sm" id="btnRotateLeft" title="Rotate 90° counter-clockwise">↺ 90°</button>
+              <button class="btn btn-ghost btn-sm" id="btnRotateRight" title="Rotate 90° clockwise (Shortcut: R)">↻ 90° (R)</button>
             </div>
             <div class="tool-group">
-              <label class="chk-pill"><input type="checkbox" id="itemCrop" /> Crop (C)</label>
-              <label class="chk-pill"><input type="checkbox" id="itemDeskew" /> Deskew</label>
-              <label class="chk-pill"><input type="checkbox" id="itemRotate" /> Auto-Rotate</label>
-              <label class="chk-pill"><input type="checkbox" id="itemColor" /> Color Fix (E)</label>
+              <label class="chk-pill" title="Toggle automatic border cropping (Shortcut: C)"><input type="checkbox" id="itemCrop" /> Crop (C)</label>
+              <label class="chk-pill" title="Toggle automatic tilt straightening"><input type="checkbox" id="itemDeskew" /> Deskew</label>
+              <label class="chk-pill" title="Toggle automatic upright orientation"><input type="checkbox" id="itemRotate" /> Auto-Rotate</label>
+              <label class="chk-pill" title="Toggle local fade &amp; color-cast correction (Shortcut: E)"><input type="checkbox" id="itemColor" /> Color Fix (E)</label>
             </div>
             <div class="tool-group">
-              <button class="btn btn-secondary btn-sm" id="btnAiDescribe" title="Identify landmark & suggest caption/keywords with Gemini Flash">🏰 ID Landmark</button>
-              <button class="btn btn-accent btn-sm" id="btnAiRestore">✨ AI Restore (Gemini)</button>
+              <button class="btn btn-secondary btn-sm" id="btnToggleManualEdit" title="Open manual crop, straighten, exposure, contrast, warmth &amp; saturation controls">🎛 Manual Edit</button>
+              <button class="btn btn-secondary btn-sm" id="btnAiDescribe" title="Identify landmarks &amp; suggest caption/keywords using Gemini Flash">🏰 ID Landmark</button>
+              <button class="btn btn-accent btn-sm" id="btnAiRestore" title="Use Gemini AI to remove scratches, creases &amp; light leaks">✨ AI Restore</button>
             </div>
           </div>
 
-          <div class="preview-frame">
-            <img id="previewImg" alt="Scan preview" />
-            <div class="preview-badge hidden" id="previewBadge">ORIGINAL NEGATIVE</div>
-            <div class="spinner-overlay hidden" id="restoreSpinner">
-              <div class="spinner"></div>
-              <div>Restoring with Gemini AI...</div>
+          <div class="preview-stage">
+            <div class="preview-frame" id="previewFrame">
+              <img id="previewImg" alt="Scan preview" draggable="false" />
+              <div class="crop-overlay hidden" id="cropOverlay"></div>
+              <div class="preview-badge hidden" id="previewBadge">ORIGINAL NEGATIVE</div>
+              <div class="spinner-overlay hidden" id="restoreSpinner">
+                <div class="spinner"></div>
+                <div>Restoring with Gemini AI...</div>
+              </div>
             </div>
+
+            <!-- Collapsible Manual Edit Drawer (Hidden by Default) -->
+            <aside class="manual-drawer hidden" id="manualDrawer">
+              <div class="manual-head">
+                <strong>Manual Edit</strong>
+                <button class="btn btn-ghost btn-sm" id="btnResetManual" title="Reset all manual adjustments">Reset</button>
+              </div>
+              <div class="manual-crop-box">
+                <button class="btn btn-secondary btn-sm" id="btnStartDragCrop" title="Click and drag directly on the photo to set a custom crop">✂ Draw Crop on Photo</button>
+                <button class="btn btn-ghost btn-sm" id="btnClearCropRect" title="Remove custom crop box">Clear Crop</button>
+              </div>
+              <label title="Fine-tune rotation between -15° and +15°">
+                Straighten (<span id="valAngle">0°</span>)
+                <input type="range" id="slAngle" min="-15" max="15" step="0.5" value="0" />
+              </label>
+              <label title="Adjust overall photo brightness">
+                Exposure (<span id="valExposure">0</span>)
+                <input type="range" id="slExposure" min="-50" max="50" step="1" value="0" />
+              </label>
+              <label title="Adjust light/dark tonal separation">
+                Contrast (<span id="valContrast">0</span>)
+                <input type="range" id="slContrast" min="-50" max="50" step="1" value="0" />
+              </label>
+              <label title="Shift white balance cooler (blue) or warmer (amber)">
+                White Balance (<span id="valWarmth">0</span>)
+                <input type="range" id="slWarmth" min="-50" max="50" step="1" value="0" />
+              </label>
+              <label title="Boost or reduce color intensity">
+                Saturation (<span id="valSaturation">0</span>)
+                <input type="range" id="slSaturation" min="-50" max="50" step="1" value="0" />
+              </label>
+            </aside>
           </div>
 
           <div class="canvas-footer">
-            <button class="btn btn-danger" id="btnDiscard">Discard (⌫)</button>
-            <div class="shortcut-hint">Shortcuts: <strong>Enter</strong> Save & Next · <strong>R</strong> Rotate · <strong>C</strong> Crop · <strong>E</strong> Color</div>
-            <button class="btn btn-success btn-lg" id="btnAccept">Save & Next (Enter) →</button>
+            <button class="btn btn-danger" id="btnDiscard" title="Remove this scan from queue without saving (Shortcut: Backspace)">Discard (⌫)</button>
+            <div class="shortcut-hint">Shortcuts: <strong>Enter</strong> Save &amp; Next · <strong>R</strong> Rotate · <strong>C</strong> Crop · <strong>E</strong> Color</div>
+            <button class="btn btn-success btn-lg" id="btnAccept" title="Save processed JPEG to Scanned Photos/ and raw negative to Negatives/ (Shortcut: Enter)">Save &amp; Next (Enter) →</button>
           </div>
         </div>
 
         <aside class="inspector-pane">
           <h3>Photo Details</h3>
-          <label>Box / Folder
+          <label title="Target Box folder for this photo">Box / Folder
             <input type="text" id="itemBox" />
           </label>
-          <label>Divider / Month
+          <label title="Optional Month/Divider subfolder">Divider / Month
             <input type="text" id="itemDivider" placeholder="Leave blank if none" />
           </label>
-          <label>Date Taken (YYYY, YYYY-MM, or YYYY-MM-DD)
+          <label title="Date written into EXIF DateTimeOriginal">Date Taken (YYYY, YYYY-MM, or YYYY-MM-DD)
             <input type="text" id="itemDate" placeholder="e.g. 1990-07" />
           </label>
-          <label>Fuzzy Date Note
+          <label title="Approximate date text saved in description">Fuzzy Date Note
             <input type="text" id="itemFuzzyDate" placeholder="e.g. Summer 1990" />
           </label>
-          <label>Location
+          <label title="Place or landmark saved into EXIF">Location
             <input type="text" id="itemLocation" placeholder="e.g. Neuschwanstein Castle, Germany" />
           </label>
-          <label>Keywords (comma-separated)
+          <label title="Comma-separated EXIF/Spotlight keywords">Keywords (comma-separated)
             <input type="text" id="itemKeywords" placeholder="castle, Germany, 1990" />
           </label>
-          <label>Description / Back of Photo Notes
-            <textarea id="itemDesc" rows="4" placeholder="Who is in the photo, location, event..."></textarea>
+          <label title="Notes or writing from the back of the photo">Description / Back of Photo Notes
+            <textarea id="itemDesc" rows="3" placeholder="Who is in the photo, location, event..."></textarea>
           </label>
 
           <div class="date-check-box hidden" id="dateCheckBox">
@@ -225,20 +241,46 @@
         </aside>
       </div>
 
+      <!-- Queue Filmstrip -->
+      <footer class="filmstrip hidden" id="filmstrip">
+        <div class="filmstrip-meta">Queue (<span id="queueCountNum">0</span>)</div>
+        <div class="filmstrip-items" id="filmstripItems"></div>
+      </footer>
     </main>
 
-    <!-- Bottom Filmstrip Queue & Saved History -->
-    <footer class="filmstrip hidden" id="filmstrip">
-      <div class="filmstrip-tabs">
-        <button class="tab-btn active" id="tabQueue">Queue (<span id="queueCountNum">0</span>)</button>
-        <button class="tab-btn" id="tabHistory">Saved History (<span id="historyCountNum">0</span>)</button>
-        <input type="text" id="historySearch" class="hidden" placeholder="Search saved..." style="width:130px;padding:3px 7px;font-size:11px;" />
+    <!-- TAB 3: HISTORY / GALLERY -->
+    <main class="tab-view hidden" id="viewHistory">
+      <div class="gallery-toolbar">
+        <input type="text" id="historySearch" placeholder="Search saved photos by box, date, location, keywords, or notes..." title="Filter your entire SQLite archive database" />
+        <select id="historyBoxFilter" title="Filter by Box">
+          <option value="">All Boxes</option>
+        </select>
+        <span class="muted" id="historyTotalLabel">0 photos</span>
       </div>
-      <div class="filmstrip-items" id="filmstripItems"></div>
-    </footer>
+      <div class="gallery-grid" id="galleryGrid"></div>
+    </main>
 
     <!-- Toast -->
     <div class="toast hidden" id="toast"></div>
+
+    <!-- Quick-Start Guide Modal -->
+    <div class="modal-backdrop hidden" id="guideModal">
+      <div class="modal">
+        <div class="modal-header">
+          <h2>Puffin Quick-Start Guide</h2>
+          <button class="btn btn-ghost btn-sm" id="btnCloseGuide">✕</button>
+        </div>
+        <div class="modal-body">
+          <div class="guide-step"><strong>1. Setup / Scan:</strong> Select your scanner in the top bar, set your Box name, Date, and Location once, then click <strong>Scan Photo</strong> (or drag &amp; drop files). With <em>Split Bed</em> on, you can scan 2–4 photos on a flatbed at once.</div>
+          <div class="guide-step"><strong>2. Edit / Process:</strong> Auto-Crop, Auto-Deskew, Auto-Rotate, and Auto-Color run automatically. Need fine control? Click <strong>🎛 Manual Edit</strong> to draw a custom crop or adjust straighten, exposure, contrast, white balance, and saturation.</div>
+          <div class="guide-step"><strong>3. Save Dual Copies:</strong> Pressing <strong>Enter</strong> (or Save &amp; Next) saves your edited JPEG to <code>Scanned Photos/</code> and your untouched original to <code>Negatives/</code>.</div>
+          <div class="guide-step"><strong>4. History / Gallery:</strong> Every scan is saved to your local database forever—click any photo in History to re-edit it non-destructively from its original Negative.</div>
+        </div>
+        <div class="modal-footer">
+          <button class="btn btn-primary" id="btnDoneGuide">Got it</button>
+        </div>
+      </div>
+    </div>
 
     <!-- Settings Modal -->
     <div class="modal-backdrop hidden" id="settingsModal">
@@ -248,16 +290,16 @@
           <button class="btn btn-ghost btn-sm" id="btnCloseSettings">✕</button>
         </div>
         <div class="modal-body">
-          <label>Photo Root Folder (holds Scanned Photos & Negatives)
+          <label title="Root folder where Scanned Photos/ and Negatives/ are saved">Photo Root Folder (holds Scanned Photos &amp; Negatives)
             <input type="text" id="setPhotoRoot" />
           </label>
-          <label>Hot Folder (auto-imports scans from Plustek / VueScan)
+          <label title="Folder watched for raw scans from Plustek ePhoto or VueScan">Hot Folder (auto-imports scans from Plustek / VueScan)
             <input type="text" id="setHotFolder" />
           </label>
           <label class="chk" style="margin: 8px 0;">
             <input type="checkbox" id="setHotEnabled" /> Enable Hot-Folder Auto-Import
           </label>
-          <label>Gemini API Key (optional, for ✨ AI Restore)
+          <label title="Used for ID Landmark and AI Restore">Gemini API Key (optional, for ✨ AI Restore &amp; 🏰 ID Landmark)
             <input type="password" id="setGeminiKey" placeholder="AIza..." />
           </label>
 
@@ -268,7 +310,7 @@
             </div>
             <div class="update-btns">
               <button class="btn btn-secondary btn-sm" id="btnModalCheckUpdate">Check</button>
-              <button class="btn btn-primary btn-sm hidden" id="btnModalApplyUpdate">Update & Restart</button>
+              <button class="btn btn-primary btn-sm hidden" id="btnModalApplyUpdate">Update &amp; Restart</button>
             </div>
           </div>
         </div>
@@ -280,6 +322,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=2"></script>
+  <script src="/static/app.js?v=3"></script>
 </body>
 </html>

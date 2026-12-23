@@ -1,9 +1,11 @@
 const state = {
   data: null,
   scanners: [],
+  activeTab: "setup", // "setup" | "edit" | "history"
   selectedId: null,
   showRaw: false,
-  filmstripTab: "queue", // "queue" | "history"
+  manualOpen: false,
+  dragCropActive: false,
   previewBust: Date.now(),
 };
 
@@ -35,23 +37,26 @@ function getSelectedItem() {
   return state.data.queue.find((i) => i.id === state.selectedId) || state.data.queue[0];
 }
 
+function switchTab(tab) {
+  state.activeTab = tab;
+  $("navTabSetup").classList.toggle("active", tab === "setup");
+  $("navTabEdit").classList.toggle("active", tab === "edit");
+  $("navTabHistory").classList.toggle("active", tab === "history");
+  $("viewSetup").classList.toggle("hidden", tab !== "setup");
+  $("viewEdit").classList.toggle("hidden", tab !== "edit");
+  $("viewHistory").classList.toggle("hidden", tab !== "history");
+  if (tab === "history") loadFilteredGallery();
+}
+
 function updateDpiOptions() {
   const sel = $("networkScannerSelect");
   const dpiSel = $("ctxDpi");
-  const activeUrl = sel.value;
-  const scanner = state.scanners.find((s) => s.base_url === activeUrl);
+  const scanner = state.scanners.find((s) => s.base_url === sel.value);
   const supported = scanner?.resolutions?.length ? scanner.resolutions : [300, 600];
   const currentDpi = Number(state.data?.config?.processing?.dpi || 300);
 
-  dpiSel.innerHTML = supported
-    .map((r) => `<option value="${r}">${r} DPI</option>`)
-    .join("");
-
-  if (supported.includes(currentDpi)) {
-    dpiSel.value = String(currentDpi);
-  } else {
-    dpiSel.value = String(supported[0]);
-  }
+  dpiSel.innerHTML = supported.map((r) => `<option value="${r}">${r} DPI</option>`).join("");
+  dpiSel.value = String(supported.includes(currentDpi) ? currentDpi : supported[0]);
   dpiSel.disabled = supported.length <= 1;
   dpiSel.title = supported.length <= 1
     ? `${scanner?.model || "This scanner"} only supports ${supported[0]} DPI over AirScan`
@@ -65,36 +70,37 @@ function render() {
   const cfg = d.config;
   const proc = cfg.processing;
   const sess = cfg.session;
+  const queue = d.queue || [];
+  const history = d.history || [];
 
-  // Device pill status
-  const activeUrl = $("networkScannerSelect").value;
-  const activeScanner = state.scanners.find((s) => s.base_url === activeUrl);
+  // Badges
+  $("navQueueBadge").textContent = String(queue.length);
+  $("navQueueBadge").classList.toggle("hidden", queue.length === 0);
+  $("navHistoryBadge").textContent = String(history.length);
+
+  // Device pill & Setup card
+  const activeScanner = state.scanners.find((s) => s.base_url === $("networkScannerSelect").value);
   const pill = document.querySelector(".device-pill");
   if (pill) pill.classList.toggle("connected", !!(activeScanner || d.scanner?.connected));
   updateDpiOptions();
 
-  // Home dashboard info
-  const history = d.history || [];
   $("homeDeviceTitle").textContent = activeScanner
     ? activeScanner.model
     : d.scanner?.connected
       ? d.scanner.model
-      : "Hot-Folder / File Drop";
+      : "Hot-Folder / Local Files";
   $("homeDeviceSub").textContent = activeScanner
-    ? `Connected over network (AirScan · ${$("ctxDpi").value} DPI). Place 1–4 photos on the bed and click Scan.`
+    ? `Connected over network (AirScan · ${$("ctxDpi").value} DPI). Place 1–4 photos on the bed and click Scan Photo.`
     : "Drop photos onto this window, or click Choose Files to begin.";
-  $("homeBoxTitle").textContent = sess.box_name || "Default Box";
-  $("homeStatsSub").textContent = `${history.length} photo(s) archived in library`;
-  $("btnHomeScan").classList.toggle("hidden", !activeScanner);
+  $("btnAirScan").classList.toggle("hidden", !activeScanner);
 
-  // Context inputs (avoid overwriting active focus)
+  // Setup context inputs
   if (document.activeElement !== $("ctxBox")) $("ctxBox").value = sess.box_name || "";
   if (document.activeElement !== $("ctxDivider")) $("ctxDivider").value = sess.divider_name || "";
   if (document.activeElement !== $("ctxDate")) $("ctxDate").value = sess.default_date || "";
   if (document.activeElement !== $("ctxFuzzyDate")) $("ctxFuzzyDate").value = sess.fuzzy_date_label || "";
   if (document.activeElement !== $("ctxLocation")) $("ctxLocation").value = sess.default_location || "";
   if (document.activeElement !== $("ctxKeywords")) $("ctxKeywords").value = sess.default_keywords || "";
-  $("ctxDpi").value = String(proc.dpi || 300);
 
   $("stickyCrop").checked = !!proc.auto_crop;
   $("stickyDeskew").checked = !!proc.auto_deskew;
@@ -102,22 +108,18 @@ function render() {
   $("stickyColor").checked = !!proc.auto_color;
   $("stickyDescribe").checked = !!proc.auto_describe;
 
-  // Datalists
   $("boxSuggestions").innerHTML = (d.boxes || []).map((b) => `<option value="${b}">`).join("");
   $("dividerSuggestions").innerHTML = (d.dividers || []).map((v) => `<option value="${v}">`).join("");
 
-  // Queue & Editor
-  const queue = d.queue || [];
+  // Edit tab
   const item = getSelectedItem();
   state.selectedId = item ? item.id : null;
-
-  $("emptyState").classList.toggle("hidden", !!item);
+  $("editEmptyState").classList.toggle("hidden", !!item);
   $("proEditor").classList.toggle("hidden", !item);
-  $("filmstrip").classList.toggle("hidden", queue.length === 0 && history.length === 0);
+  $("filmstrip").classList.toggle("hidden", queue.length === 0);
 
   if (item) {
-    const previewUrl = `/api/queue/${item.id}/preview?raw=${state.showRaw}&t=${state.previewBust}`;
-    $("previewImg").src = previewUrl;
+    $("previewImg").src = `/api/queue/${item.id}/preview?raw=${state.showRaw}&t=${state.previewBust}`;
     $("previewBadge").classList.toggle("hidden", !state.showRaw);
     $("btnToggleRaw").textContent = state.showRaw ? "Show Edited" : "Compare Original";
 
@@ -125,6 +127,19 @@ function render() {
     $("itemDeskew").checked = !!item.params.auto_deskew;
     $("itemRotate").checked = !!item.params.auto_rotate;
     $("itemColor").checked = !!item.params.auto_color;
+
+    // Manual drawer sliders
+    $("manualDrawer").classList.toggle("hidden", !state.manualOpen);
+    $("slAngle").value = String(item.params.fine_angle || 0);
+    $("valAngle").textContent = `${item.params.fine_angle || 0}°`;
+    $("slExposure").value = String(item.params.exposure || 0);
+    $("valExposure").textContent = String(item.params.exposure || 0);
+    $("slContrast").value = String(item.params.contrast || 0);
+    $("valContrast").textContent = String(item.params.contrast || 0);
+    $("slWarmth").value = String(item.params.warmth || 0);
+    $("valWarmth").textContent = String(item.params.warmth || 0);
+    $("slSaturation").value = String(item.params.saturation || 0);
+    $("valSaturation").textContent = String(item.params.saturation || 0);
 
     if (document.activeElement !== $("itemBox")) $("itemBox").value = item.box_name || "";
     if (document.activeElement !== $("itemDivider")) $("itemDivider").value = item.divider_name || "";
@@ -149,50 +164,66 @@ function render() {
     }
   }
 
-  // Filmstrip (Queue or Saved History)
+  // Queue filmstrip
   $("queueCountNum").textContent = String(queue.length);
-  $("historyCountNum").textContent = String(history.length);
-  $("tabQueue").classList.toggle("active", state.filmstripTab === "queue");
-  $("tabHistory").classList.toggle("active", state.filmstripTab === "history");
-  $("historySearch").classList.toggle("hidden", state.filmstripTab !== "history");
+  $("filmstripItems").innerHTML = queue
+    .map(
+      (q) => `
+      <div class="thumb ${q.id === state.selectedId ? "active" : ""}" data-id="${q.id}" title="${q.original_name}">
+        <img src="/api/queue/${q.id}/preview?t=${state.previewBust}" alt="${q.original_name}" />
+      </div>`
+    )
+    .join("");
+  document.querySelectorAll(".thumb[data-id]").forEach((el) => {
+    el.onclick = () => {
+      state.selectedId = el.dataset.id;
+      state.showRaw = false;
+      render();
+    };
+  });
 
-  if (state.filmstripTab === "queue") {
-    $("filmstripItems").innerHTML = queue
-      .map(
-        (q) => `
-        <div class="thumb ${q.id === state.selectedId ? "active" : ""}" data-id="${q.id}" title="${q.original_name}">
-          <img src="/api/queue/${q.id}/preview?t=${state.previewBust}" alt="${q.original_name}" />
+  // History box filter options
+  const prevBoxFilter = $("historyBoxFilter").value;
+  $("historyBoxFilter").innerHTML =
+    `<option value="">All Boxes</option>` +
+    (d.boxes || []).map((b) => `<option value="${b}">${b}</option>`).join("");
+  $("historyBoxFilter").value = prevBoxFilter;
+}
+
+async function loadFilteredGallery() {
+  const q = $("historySearch").value || "";
+  const box = $("historyBoxFilter").value || "";
+  const res = await api(`/api/history?search=${encodeURIComponent(q)}&box=${encodeURIComponent(box)}&limit=200`);
+  const list = res.history || [];
+  $("historyTotalLabel").textContent = `${list.length} photo(s)`;
+  $("galleryGrid").innerHTML = list.length
+    ? list
+        .map(
+          (h) => `
+        <div class="gallery-card">
+          <img src="/api/history/${h.id}/image" alt="${h.filename}" loading="lazy" />
+          <div class="gallery-card-body">
+            <div class="gallery-card-title" title="${h.filename}">${h.filename}</div>
+            <div class="muted">${h.box_name || "No Box"} · ${h.date_taken || "Undated"}</div>
+            ${h.location ? `<div class="muted">📍 ${h.location}</div>` : ""}
+            <button class="btn btn-secondary btn-sm" style="margin-top:6px;" data-reedit="${h.id}">Re-Edit from Negative</button>
+          </div>
         </div>`
-      )
-      .join("");
-    document.querySelectorAll(".thumb").forEach((el) => {
-      el.onclick = () => {
-        state.selectedId = el.dataset.id;
-        state.showRaw = false;
-        render();
-      };
-    });
-  } else {
-    $("filmstripItems").innerHTML = history
-      .map(
-        (h) => `
-        <div class="thumb" data-hist-id="${h.id}" title="Click to re-edit: ${h.filename}">
-          <img src="/api/history/${h.id}/image" alt="${h.filename}" />
-        </div>`
-      )
-      .join("");
-    document.querySelectorAll(".thumb[data-hist-id]").forEach((el) => {
-      el.onclick = async () => {
-        const res = await api(`/api/history/${el.dataset.histId}/reedit`, { method: "POST" });
-        state.selectedId = res.item.id;
-        state.filmstripTab = "queue";
-        state.showRaw = false;
-        state.previewBust = Date.now();
-        await refreshState();
-        showToast("Loaded from Saved History (editing from untouched negative)");
-      };
-    });
-  }
+        )
+        .join("")
+    : `<p class="muted">No saved photos match your search yet.</p>`;
+
+  document.querySelectorAll("button[data-reedit]").forEach((btn) => {
+    btn.onclick = async () => {
+      const r = await api(`/api/history/${btn.dataset.reedit}/reedit`, { method: "POST" });
+      state.selectedId = r.item.id;
+      state.showRaw = false;
+      state.previewBust = Date.now();
+      await refreshState();
+      switchTab("edit");
+      showToast("Loaded untouched negative for re-editing");
+    };
+  });
 }
 
 async function refreshState() {
@@ -201,6 +232,24 @@ async function refreshState() {
     render();
   } catch (e) {
     console.error(e);
+  }
+}
+
+async function refreshNetworkScanners() {
+  const sel = $("networkScannerSelect");
+  sel.innerHTML = `<option value="">Searching scanners...</option>`;
+  try {
+    const res = await api("/api/scanners/network");
+    state.scanners = res.scanners || [];
+    sel.innerHTML = state.scanners.length
+      ? state.scanners.map((s) => `<option value="${s.base_url}">${s.model || s.name}</option>`).join("") +
+        `<option value="">Hot-Folder / Local Files</option>`
+      : `<option value="">Hot-Folder / Local Files</option>`;
+    render();
+  } catch (_) {
+    state.scanners = [];
+    sel.innerHTML = `<option value="">Hot-Folder / Local Files</option>`;
+    render();
   }
 }
 
@@ -225,28 +274,6 @@ async function updateCurrentItem(patch) {
   if (idx >= 0) state.data.queue[idx] = res.item;
   state.previewBust = Date.now();
   render();
-}
-
-async function refreshNetworkScanners() {
-  const sel = $("networkScannerSelect");
-  sel.innerHTML = `<option value="">Searching scanners...</option>`;
-  try {
-    const res = await api("/api/scanners/network");
-    state.scanners = res.scanners || [];
-    if (!state.scanners.length) {
-      sel.innerHTML = `<option value="">Hot-Folder / Local Files</option>`;
-    } else {
-      sel.innerHTML =
-        state.scanners
-          .map((s) => `<option value="${s.base_url}">${s.model || s.name}</option>`)
-          .join("") + `<option value="">Hot-Folder / Local Files</option>`;
-    }
-    render();
-  } catch (_) {
-    state.scanners = [];
-    sel.innerHTML = `<option value="">Hot-Folder / Local Files</option>`;
-    render();
-  }
 }
 
 async function runAirScan() {
@@ -275,8 +302,9 @@ async function runAirScan() {
     if (res.added && res.added.length) {
       state.selectedId = res.added[0].id;
       state.previewBust = Date.now();
+      await refreshState();
+      switchTab("edit");
     }
-    await refreshState();
     showToast(`Scanned ${res.added.length} photo(s)!`);
   } catch (e) {
     showToast(`Scan failed: ${e.message}`, 4500);
@@ -292,7 +320,8 @@ async function simulateScan() {
   state.showRaw = false;
   state.previewBust = Date.now();
   await refreshState();
-  showToast("Simulated vintage scan added to queue");
+  switchTab("edit");
+  showToast("Demo vintage scan added to queue");
 }
 
 async function uploadFiles(files) {
@@ -303,8 +332,9 @@ async function uploadFiles(files) {
   if (res.added && res.added.length) {
     state.selectedId = res.added[0].id;
     state.previewBust = Date.now();
+    await refreshState();
+    switchTab("edit");
   }
-  await refreshState();
   showToast(`Added ${res.added.length} photo(s)`);
 }
 
@@ -316,9 +346,7 @@ async function acceptCurrent() {
     const useSuggested = window.confirm(
       `${dc.reason}\n\nClick OK to update EXIF date to "${dc.suggested_date}" before saving, or Cancel to keep "${item.date_taken || "unset"}".`
     );
-    if (useSuggested) {
-      await updateCurrentItem({ date_taken: dc.suggested_date });
-    }
+    if (useSuggested) await updateCurrentItem({ date_taken: dc.suggested_date });
   }
   const res = await api(`/api/queue/${item.id}/accept`, { method: "POST" });
   showToast(`Saved! (${res.live_path.split("/").slice(-3).join("/")})`);
@@ -362,7 +390,63 @@ async function aiRestoreCurrent() {
   }
 }
 
-// Wire events
+function setupDragCrop() {
+  const frame = $("previewFrame");
+  const overlay = $("cropOverlay");
+  const img = $("previewImg");
+  let startPt = null;
+
+  frame.onmousedown = (e) => {
+    if (!state.dragCropActive) return;
+    const rect = img.getBoundingClientRect();
+    if (e.clientX < rect.left || e.clientX > rect.right || e.clientY < rect.top || e.clientY > rect.bottom) return;
+    startPt = { x: e.clientX, y: e.clientY, rect };
+    overlay.style.left = `${e.clientX - frame.getBoundingClientRect().left}px`;
+    overlay.style.top = `${e.clientY - frame.getBoundingClientRect().top}px`;
+    overlay.style.width = "0px";
+    overlay.style.height = "0px";
+    overlay.classList.remove("hidden");
+  };
+
+  window.addEventListener("mousemove", (e) => {
+    if (!startPt) return;
+    const fRect = frame.getBoundingClientRect();
+    const x1 = Math.max(startPt.rect.left, Math.min(startPt.x, e.clientX));
+    const y1 = Math.max(startPt.rect.top, Math.min(startPt.y, e.clientY));
+    const x2 = Math.min(startPt.rect.right, Math.max(startPt.x, e.clientX));
+    const y2 = Math.min(startPt.rect.bottom, Math.max(startPt.y, e.clientY));
+    overlay.style.left = `${x1 - fRect.left}px`;
+    overlay.style.top = `${y1 - fRect.top}px`;
+    overlay.style.width = `${x2 - x1}px`;
+    overlay.style.height = `${y2 - y1}px`;
+  });
+
+  window.addEventListener("mouseup", async (e) => {
+    if (!startPt) return;
+    const r = startPt.rect;
+    const x1 = Math.max(r.left, Math.min(startPt.x, e.clientX));
+    const y1 = Math.max(r.top, Math.min(startPt.y, e.clientY));
+    const x2 = Math.min(r.right, Math.max(startPt.x, e.clientX));
+    const y2 = Math.min(r.bottom, Math.max(startPt.y, e.clientY));
+    startPt = null;
+    overlay.classList.add("hidden");
+    state.dragCropActive = false;
+    frame.classList.remove("cropping");
+    $("btnStartDragCrop").textContent = "✂ Draw Crop on Photo";
+
+    if (x2 - x1 > 16 && y2 - y1 > 16) {
+      const norm = [
+        Number(((x1 - r.left) / r.width).toFixed(4)),
+        Number(((y1 - r.top) / r.height).toFixed(4)),
+        Number(((x2 - r.left) / r.width).toFixed(4)),
+        Number(((y2 - r.top) / r.height).toFixed(4)),
+      ];
+      await updateCurrentItem({ crop_rect: norm });
+      showToast("Custom crop applied!");
+    }
+  });
+}
+
 function initApp() {
   refreshNetworkScanners();
   refreshState().then(() => {
@@ -372,21 +456,35 @@ function initApp() {
       $("sessionBanner").classList.remove("hidden");
     }
   });
-  setInterval(refreshState, 2500);
+  setInterval(refreshState, 3000);
+  setupDragCrop();
 
+  // Tabs
+  $("navTabSetup").onclick = () => switchTab("setup");
+  $("navTabEdit").onclick = () => switchTab("edit");
+  $("navTabHistory").onclick = () => switchTab("history");
+  $("btnGoToSetup").onclick = () => switchTab("setup");
+
+  // Guide Modal
+  $("btnHelpGuide").onclick = () => $("guideModal").classList.remove("hidden");
+  $("btnCloseGuide").onclick = () => $("guideModal").classList.add("hidden");
+  $("btnDoneGuide").onclick = () => $("guideModal").classList.add("hidden");
+
+  // Session banner
   $("btnBannerContinue").onclick = () => $("sessionBanner").classList.add("hidden");
   $("btnBannerSwitch").onclick = () => {
     $("sessionBanner").classList.add("hidden");
+    switchTab("setup");
     $("ctxBox").focus();
     $("ctxBox").select();
   };
   $("btnApplyContext").onclick = async () => {
     state.data = await api("/api/queue/apply-context", { method: "POST" });
     render();
-    showToast("Applied current Box/Divider/Date to all queued photos");
+    showToast("Applied defaults to all queued photos");
   };
 
-  // Context bar
+  // Setup context
   $("ctxBox").onchange = (e) => saveConfigPatch({ box_name: e.target.value });
   $("ctxDivider").onchange = (e) => saveConfigPatch({ divider_name: e.target.value });
   $("ctxDate").onchange = (e) => saveConfigPatch({ default_date: e.target.value });
@@ -401,50 +499,17 @@ function initApp() {
   $("stickyColor").onchange = (e) => saveConfigPatch({ auto_color: e.target.checked });
   $("stickyDescribe").onchange = (e) => saveConfigPatch({ auto_describe: e.target.checked });
 
-  $("tabQueue").onclick = () => { state.filmstripTab = "queue"; render(); };
-  $("tabHistory").onclick = () => { state.filmstripTab = "history"; render(); };
-  $("historySearch").oninput = async (e) => {
-    const q = e.target.value;
-    const res = await api(`/api/history?search=${encodeURIComponent(q)}`);
-    if (state.data) {
-      state.data.history = res.history || [];
-      render();
-    }
-  };
-
-  // Simulators, AirScan & Uploads
+  // Scanners & uploads
   $("networkScannerSelect").onchange = () => render();
   $("btnRefreshScanners").onclick = refreshNetworkScanners;
   $("btnAirScan").onclick = runAirScan;
-  $("btnHomeScan").onclick = runAirScan;
   $("btnEmptySim").onclick = simulateScan;
-  $("btnHomeBrowseHistory").onclick = () => {
-    state.filmstripTab = "history";
-    $("filmstrip").classList.remove("hidden");
-    render();
+  $("fileInput").onchange = (e) => {
+    uploadFiles(e.target.files);
+    e.target.value = "";
   };
 
-  // Onboarding guide toggle
-  if (localStorage.getItem("puffin_hide_guide") === "1") {
-    $("onboardingCard").classList.add("hidden");
-  }
-  $("btnDismissGuide").onclick = () => {
-    $("onboardingCard").classList.add("hidden");
-    localStorage.setItem("puffin_hide_guide", "1");
-  };
-  $("btnHelpGuide").onclick = () => {
-    $("onboardingCard").classList.remove("hidden");
-    localStorage.removeItem("puffin_hide_guide");
-  };
-
-  ["fileInput", "emptyFileInput"].forEach((id) => {
-    $(id).onchange = (e) => {
-      uploadFiles(e.target.files);
-      e.target.value = "";
-    };
-  });
-
-  // Drag & Drop
+  // Drag & drop on Setup
   const dz = $("dropZone");
   dz.ondragover = (e) => { e.preventDefault(); dz.classList.add("dragover"); };
   dz.ondragleave = () => dz.classList.remove("dragover");
@@ -454,7 +519,7 @@ function initApp() {
     uploadFiles(e.dataTransfer.files);
   };
 
-  // Pro Editor controls
+  // Edit controls
   $("btnToggleRaw").onclick = () => { state.showRaw = !state.showRaw; render(); };
   $("btnRotateLeft").onclick = () => {
     const it = getSelectedItem();
@@ -469,6 +534,39 @@ function initApp() {
   $("itemRotate").onchange = (e) => updateCurrentItem({ auto_rotate: e.target.checked });
   $("itemColor").onchange = (e) => updateCurrentItem({ auto_color: e.target.checked });
 
+  // Manual Edit Drawer
+  $("btnToggleManualEdit").onclick = () => {
+    state.manualOpen = !state.manualOpen;
+    render();
+  };
+  $("btnStartDragCrop").onclick = () => {
+    state.dragCropActive = !state.dragCropActive;
+    $("previewFrame").classList.toggle("cropping", state.dragCropActive);
+    $("btnStartDragCrop").textContent = state.dragCropActive ? "Click & Drag on Photo..." : "✂ Draw Crop on Photo";
+  };
+  $("btnClearCropRect").onclick = () => updateCurrentItem({ clear_crop_rect: true });
+  $("btnResetManual").onclick = () =>
+    updateCurrentItem({
+      clear_crop_rect: true,
+      fine_angle: 0,
+      exposure: 0,
+      contrast: 0,
+      warmth: 0,
+      saturation: 0,
+    });
+
+  const bindSlider = (id, key, valId, suffix = "") => {
+    const el = $(id);
+    el.oninput = () => { $(valId).textContent = `${el.value}${suffix}`; };
+    el.onchange = () => updateCurrentItem({ [key]: Number(el.value) });
+  };
+  bindSlider("slAngle", "fine_angle", "valAngle", "°");
+  bindSlider("slExposure", "exposure", "valExposure");
+  bindSlider("slContrast", "contrast", "valContrast");
+  bindSlider("slWarmth", "warmth", "valWarmth");
+  bindSlider("slSaturation", "saturation", "valSaturation");
+
+  // Inspector
   $("itemBox").onchange = (e) => updateCurrentItem({ box_name: e.target.value });
   $("itemDivider").onchange = (e) => updateCurrentItem({ divider_name: e.target.value });
   $("itemDate").onchange = (e) => updateCurrentItem({ date_taken: e.target.value });
@@ -486,8 +584,13 @@ function initApp() {
     if (dc?.suggested_date) updateCurrentItem({ date_taken: dc.suggested_date });
   };
 
-  // Keyboard shortcuts (only when not typing in an input/textarea)
+  // History / Gallery filters
+  $("historySearch").oninput = () => loadFilteredGallery();
+  $("historyBoxFilter").onchange = () => loadFilteredGallery();
+
+  // Keyboard shortcuts (only in Edit tab when not typing)
   window.addEventListener("keydown", (e) => {
+    if (state.activeTab !== "edit") return;
     const tag = (document.activeElement?.tagName || "").toLowerCase();
     if (tag === "input" || tag === "textarea" || tag === "select") return;
     const item = getSelectedItem();
@@ -500,7 +603,7 @@ function initApp() {
     else if (e.key === "Backspace") { e.preventDefault(); discardCurrent(); }
   });
 
-  // Settings Modal & Updates
+  // Settings & Updates
   const openSettings = () => {
     const cfg = state.data?.config;
     if (cfg) {

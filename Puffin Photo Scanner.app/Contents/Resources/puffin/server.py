@@ -88,6 +88,13 @@ class ItemUpdate(BaseModel):
     location: Optional[str] = None
     keywords: Optional[str] = None
     smart_note: Optional[str] = None
+    crop_rect: Optional[List[float]] = None
+    clear_crop_rect: Optional[bool] = None
+    fine_angle: Optional[float] = None
+    exposure: Optional[float] = None
+    contrast: Optional[float] = None
+    warmth: Optional[float] = None
+    saturation: Optional[float] = None
 
 
 class NetworkScanRequest(BaseModel):
@@ -416,6 +423,20 @@ async def update_item_params(item_id: str, body: ItemUpdate) -> dict:
         item.location = body.location
     if body.keywords is not None:
         item.keywords = body.keywords
+    if body.clear_crop_rect:
+        item.params.crop_rect = None
+    elif body.crop_rect is not None and len(body.crop_rect) == 4:
+        item.params.crop_rect = body.crop_rect
+    if body.fine_angle is not None:
+        item.params.fine_angle = float(body.fine_angle)
+    if body.exposure is not None:
+        item.params.exposure = float(body.exposure)
+    if body.contrast is not None:
+        item.params.contrast = float(body.contrast)
+    if body.warmth is not None:
+        item.params.warmth = float(body.warmth)
+    if body.saturation is not None:
+        item.params.saturation = float(body.saturation)
 
     return {"item": _serialize_item(item)}
 
@@ -575,6 +596,12 @@ async def history_reedit(hist_id: str) -> dict:
         rotation_deg=int(p_raw.get("rotation_deg", 0)),
         crop_margin_px=int(p_raw.get("crop_margin_px", 6)),
         dpi=int(p_raw.get("dpi", 300)),
+        crop_rect=p_raw.get("crop_rect"),
+        fine_angle=float(p_raw.get("fine_angle", 0.0)),
+        exposure=float(p_raw.get("exposure", 0.0)),
+        contrast=float(p_raw.get("contrast", 0.0)),
+        warmth=float(p_raw.get("warmth", 0.0)),
+        saturation=float(p_raw.get("saturation", 0.0)),
     )
     item = queue.add_file(
         file_path=src,

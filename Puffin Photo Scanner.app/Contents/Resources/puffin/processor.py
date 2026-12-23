@@ -23,6 +23,13 @@ class EditParams:
     rotation_deg: int = 0  # 0, 90, 180, 270 clockwise
     crop_margin_px: int = 6
     dpi: int = 300
+    # Manual non-destructive adjustments
+    crop_rect: Optional[List[float]] = None  # [x1, y1, x2, y2] in 0..1
+    fine_angle: float = 0.0
+    exposure: float = 0.0
+    contrast: float = 0.0
+    warmth: float = 0.0
+    saturation: float = 0.0
 
 
 def _estimate_border_color(bgr: np.ndarray) -> Tuple[np.ndarray, float]:
@@ -222,15 +229,15 @@ def _rotate_clockwise(bgr: np.ndarray, deg: int) -> np.ndarray:
 
 
 def _auto_orient_90(bgr: np.ndarray) -> np.ndarray:
-    """Detect upright orientation (0/90/180/270) via CoreImage faces + sky/brightness fallback."""
+    """Detect upright orientation (0/90/180/270) via CoreImage face + eye/mouth geometry."""
     h, w = bgr.shape[:2]
-    scale = min(1.0, 900.0 / max(h, w))
+    scale = min(1.0, 1000.0 / max(h, w))
     small = cv2.resize(bgr, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_AREA)
 
     # Boost local contrast on the analysis copy so faded 90s prints are easier to read
     lab = cv2.cvtColor(small, cv2.COLOR_BGR2LAB)
     l_ch, a_ch, b_ch = cv2.split(lab)
-    l_eq = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8)).apply(l_ch)
+    l_eq = cv2.createCLAHE(clipLimit=2.2, tileGridSize=(8, 8)).apply(l_ch)
     enhanced = cv2.cvtColor(cv2.merge((l_eq, a_ch, b_ch)), cv2.COLOR_LAB2BGR)
 
     try:
@@ -243,7 +250,7 @@ def _auto_orient_90(bgr: np.ndarray) -> np.ndarray:
             {Quartz.CIDetectorAccuracy: Quartz.CIDetectorAccuracyHigh},
         )
         best_deg = 0
-        best_count = 0
+        best_score = 0
         for deg in (0, 90, 180, 270):
             cand = _rotate_clockwise(enhanced, deg)
             ok, buf = cv2.imencode(".jpg", cand)
@@ -253,13 +260,30 @@ def _auto_orient_90(bgr: np.ndarray) -> np.ndarray:
             ci_img = Quartz.CIImage.imageWithData_(ns_data)
             if ci_img is None:
                 continue
-            faces = detector.featuresInImage_(ci_img)
-            count = len(faces) if faces else 0
-            if count > best_count:
-                best_count = count
+            faces = detector.featuresInImage_(ci_img) or []
+            score = 0
+            for f in faces:
+                # Verify eye-above-mouth geometry in CoreImage coordinates (+Y is up)
+                has_eyes = bool(f.hasLeftEyePosition() or f.hasRightEyePosition())
+                has_mouth = bool(f.hasMouthPosition())
+                if has_eyes and has_mouth:
+                    eye_y = (
+                        f.leftEyePosition().y
+                        if f.hasLeftEyePosition()
+                        else f.rightEyePosition().y
+                    )
+                    mouth_y = f.mouthPosition().y
+                    if eye_y > mouth_y:
+                        score += 4  # Strong upright face confirmation
+                    else:
+                        score -= 2  # Upside-down false positive
+                else:
+                    score += 1
+            if score > best_score:
+                best_score = score
                 best_deg = deg
 
-        if best_count > 0:
+        if best_score > 0:
             return _rotate_clockwise(bgr, best_deg) if best_deg != 0 else bgr
     except Exception:
         pass
@@ -277,13 +301,57 @@ def _auto_orient_90(bgr: np.ndarray) -> np.ndarray:
     horiz_diff = left_m - right_m
 
     if abs(horiz_diff) > abs(vert_diff) + 14.0 and abs(horiz_diff) > 18.0:
-        # Brighter on left -> rotate 90 deg CW so left becomes top; brighter on right -> 270 deg CW
         return _rotate_clockwise(bgr, 90 if horiz_diff > 0 else 270)
     if vert_diff < -22.0:
-        # Much brighter at bottom than top -> upside down
         return _rotate_clockwise(bgr, 180)
 
     return bgr
+
+
+def _apply_manual_adjustments(bgr: np.ndarray, params: EditParams) -> np.ndarray:
+    """Apply non-destructive manual straighten, crop_rect, exposure, contrast, warmth, saturation."""
+    working = bgr
+
+    if abs(params.fine_angle) > 0.05:
+        h, w = working.shape[:2]
+        rot = cv2.getRotationMatrix2D((w / 2.0, h / 2.0), params.fine_angle, 1.0)
+        working = cv2.warpAffine(
+            working, rot, (w, h), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REPLICATE
+        )
+
+    if params.crop_rect and len(params.crop_rect) == 4:
+        x1, y1, x2, y2 = params.crop_rect
+        h, w = working.shape[:2]
+        px1 = max(0, min(w - 10, int(round(x1 * w))))
+        py1 = max(0, min(h - 10, int(round(y1 * h))))
+        px2 = max(px1 + 10, min(w, int(round(x2 * w))))
+        py2 = max(py1 + 10, min(h, int(round(y2 * h))))
+        working = working[py1:py2, px1:px2]
+
+    if any(abs(v) > 0.1 for v in (params.exposure, params.contrast, params.warmth, params.saturation)):
+        f = working.astype(np.float32)
+        # Exposure (-50..50 -> -45..45 brightness) + Contrast (-50..50 -> 0.6..1.4 gain)
+        alpha = 1.0 + (params.contrast / 125.0)
+        beta = params.exposure * 0.9
+        f = (f - 127.5) * alpha + 127.5 + beta
+
+        # Warmth (-50..50 -> shift Red vs Blue)
+        if abs(params.warmth) > 0.1:
+            shift = params.warmth * 0.55
+            f[:, :, 2] += shift   # R
+            f[:, :, 0] -= shift   # B
+
+        f = np.clip(f, 0, 255).astype(np.uint8)
+
+        # Saturation (-50..50)
+        if abs(params.saturation) > 0.1:
+            hsv = cv2.cvtColor(f, cv2.COLOR_BGR2HSV).astype(np.float32)
+            hsv[:, :, 1] = np.clip(hsv[:, :, 1] * (1.0 + params.saturation / 80.0), 0, 255)
+            f = cv2.cvtColor(hsv.astype(np.uint8), cv2.COLOR_HSV2BGR)
+
+        working = f
+
+    return working
 
 
 def process_image(source_path: Path, params: EditParams) -> Image.Image:
@@ -304,6 +372,8 @@ def process_image(source_path: Path, params: EditParams) -> Image.Image:
 
     if params.auto_color:
         bgr = _auto_color_restore(bgr)
+
+    bgr = _apply_manual_adjustments(bgr, params)
 
     rgb = cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB)
     return Image.fromarray(rgb)

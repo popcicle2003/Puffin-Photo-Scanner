@@ -116,6 +116,22 @@ def test_api_flow() -> None:
     assert r_hist.status_code == 200
     assert "history" in r_hist.json()
 
+    r_manual = client.post(
+        f"/api/queue/{item_id}/params",
+        json={
+            "fine_angle": 2.5,
+            "exposure": 10,
+            "contrast": 15,
+            "warmth": -10,
+            "saturation": 12,
+            "crop_rect": [0.1, 0.1, 0.9, 0.9],
+        },
+    )
+    assert r_manual.status_code == 200
+    p = r_manual.json()["item"]["params"]
+    assert p["fine_angle"] == 2.5 and p["exposure"] == 10 and p["crop_rect"] == [0.1, 0.1, 0.9, 0.9]
+    assert client.get(f"/api/queue/{item_id}/preview").status_code == 200
+
     r_del = client.delete(f"/api/queue/{item_id}")
     assert r_del.status_code == 200
 
