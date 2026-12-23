@@ -90,6 +90,14 @@ def test_api_flow() -> None:
         parts = split_flatbed_scan(bed_path, Path(tmp) / "parts")
         assert len(parts) == 2, f"Expected 2 split photos, got {len(parts)}"
 
+        # Small 4x6 photo in corner of large 14-inch white flatbed (like Canon MF650C)
+        legal_bed = np.full((2100, 1400, 3), (252, 252, 252), dtype=np.uint8)
+        legal_bed[0:620, 950:1400] = (140, 165, 190)
+        legal_path = Path(tmp) / "legal_bed.png"
+        cv2.imwrite(str(legal_path), legal_bed)
+        cropped = process_image(legal_path, EditParams(auto_crop=True, auto_deskew=True, auto_color=True))
+        assert cropped.width < 600 and cropped.height < 800, f"Corner photo not cropped: {cropped.size}"
+
     dc = check_date_consistency("1990", "", "Jean, Alan, and Heather Breckenridge in summer of 1990")
     assert dc["status"] == "suggestion" and dc["suggested_date"] == "1990-07"
 

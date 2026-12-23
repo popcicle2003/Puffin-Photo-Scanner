@@ -42,6 +42,25 @@ def _estimate_border_color(bgr: np.ndarray) -> Tuple[np.ndarray, float]:
     return median_color, spread
 
 
+def _build_foreground_mask(small: np.ndarray) -> np.ndarray:
+    """Build a binary mask separating photo(s) from the uniform scanner bed."""
+    lab = cv2.cvtColor(small, cv2.COLOR_BGR2LAB).astype(np.float32)
+    bg_bgr, spread = _estimate_border_color(small)
+    bg_lab = cv2.cvtColor(bg_bgr.reshape(1, 1, 3).astype(np.uint8), cv2.COLOR_BGR2LAB).astype(np.float32)[0, 0]
+
+    # Color distance from estimated scanner bed
+    dist = np.linalg.norm(lab - bg_lab, axis=2)
+    # Tighter threshold when bed is uniform white/black so bright skies aren't lost
+    thresh_val = max(10.0, min(32.0, spread * 1.8 + 9.0))
+    mask = (dist > thresh_val).astype(np.uint8) * 255
+
+    # Clean up dust/speckles and close small gaps near bright photo edges
+    kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (7, 7))
+    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel, iterations=2)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel, iterations=1)
+    return mask
+
+
 def _find_photo_contour(bgr: np.ndarray) -> Optional[np.ndarray]:
     """Find the largest contour representing the scanned photo on the scanner bed."""
     h, w = bgr.shape[:2]
@@ -49,23 +68,9 @@ def _find_photo_contour(bgr: np.ndarray) -> Optional[np.ndarray]:
     if total_area < 1000:
         return None
 
-    # Downscale for fast, noise-tolerant contour detection
     scale = min(1.0, 900.0 / max(h, w))
     small = cv2.resize(bgr, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_AREA)
-    lab = cv2.cvtColor(small, cv2.COLOR_BGR2LAB).astype(np.float32)
-
-    bg_bgr, spread = _estimate_border_color(small)
-    bg_lab = cv2.cvtColor(bg_bgr.reshape(1, 1, 3).astype(np.uint8), cv2.COLOR_BGR2LAB).astype(np.float32)[0, 0]
-
-    # Color distance from estimated scanner bed
-    dist = np.linalg.norm(lab - bg_lab, axis=2)
-    thresh_val = max(14.0, min(42.0, spread * 2.2 + 12.0))
-    mask = (dist > thresh_val).astype(np.uint8) * 255
-
-    # Clean up dust/speckles and close small gaps near white photo edges
-    kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (7, 7))
-    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel, iterations=2)
-    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel, iterations=1)
+    mask = _build_foreground_mask(small)
 
     contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     if not contours:
@@ -74,11 +79,10 @@ def _find_photo_contour(bgr: np.ndarray) -> Optional[np.ndarray]:
     largest = max(contours, key=cv2.contourArea)
     area_ratio = cv2.contourArea(largest) / float(small.shape[0] * small.shape[1])
 
-    # Safety guard: ignore tiny specks or full-frame matches
-    if area_ratio < 0.15 or area_ratio > 0.985:
+    # Allow smaller prints (e.g. 3.5x5 or 4x6 on an 8.5x14 legal flatbed) down to 4%
+    if area_ratio < 0.04 or area_ratio > 0.985:
         return None
 
-    # Scale contour back to original image coordinates
     return (largest.astype(np.float32) / scale).astype(np.int32)
 
 
@@ -91,21 +95,11 @@ def split_flatbed_scan(source_path: Path, out_dir: Path, margin_px: int = 16) ->
     h, w = bgr.shape[:2]
     scale = min(1.0, 1000.0 / max(h, w))
     small = cv2.resize(bgr, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_AREA)
-    lab = cv2.cvtColor(small, cv2.COLOR_BGR2LAB).astype(np.float32)
-
-    bg_bgr, spread = _estimate_border_color(small)
-    bg_lab = cv2.cvtColor(bg_bgr.reshape(1, 1, 3).astype(np.uint8), cv2.COLOR_BGR2LAB).astype(np.float32)[0, 0]
-    dist = np.linalg.norm(lab - bg_lab, axis=2)
-    thresh_val = max(14.0, min(42.0, spread * 2.2 + 12.0))
-    mask = (dist > thresh_val).astype(np.uint8) * 255
-
-    kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (7, 7))
-    mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, kernel, iterations=2)
-    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, kernel, iterations=1)
+    mask = _build_foreground_mask(small)
 
     contours, _ = cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
     small_area = float(small.shape[0] * small.shape[1])
-    valid = [c for c in contours if 0.06 < (cv2.contourArea(c) / small_area) < 0.92]
+    valid = [c for c in contours if 0.04 < (cv2.contourArea(c) / small_area) < 0.92]
 
     if len(valid) <= 1:
         return [source_path]
