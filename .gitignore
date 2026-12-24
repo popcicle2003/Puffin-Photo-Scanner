@@ -3,5 +3,7 @@ Puffin Photo Scanner.app/Contents/Resources/.venv/
 __pycache__/
 *.pyc
 .puffin_staging/
+.puffin_data/
+Puffin Library/
 puffin_config.json
 .DS_Store

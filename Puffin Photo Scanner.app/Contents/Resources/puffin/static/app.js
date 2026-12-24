@@ -864,11 +864,6 @@ function openContextGuide() {
 }
 
 function initApp() {
-  refreshNetworkScanners().then(() => {
-    if (!$("welcomeModal").classList.contains("hidden") && _welcomeStep === 2) {
-      renderWelcomeDevices();
-    }
-  });
   refreshState().then(() => {
     renderDeviceOptions();
     const box = state.data?.config?.session?.box_name;
@@ -877,7 +872,10 @@ function initApp() {
       $("sessionBanner").classList.remove("hidden");
     }
     if (!state.data?.config?.onboarded) {
+      // Wait until user reads the Local Network notice on Slide 1 before browsing Bonjour
       openWelcomeWizard();
+    } else {
+      refreshNetworkScanners();
     }
   });
   // Auto-check for GitHub updates on every launch
@@ -927,7 +925,18 @@ function initApp() {
 
   // Welcome Wizard controls
   $("btnWelcomePrev").onclick = () => { if (_welcomeStep > 1) { _welcomeStep -= 1; renderWelcomeStep(); } };
-  $("btnWelcomeNext").onclick = () => { if (_welcomeStep < 3) { _welcomeStep += 1; renderWelcomeStep(); } };
+  $("btnWelcomeNext").onclick = () => {
+    if (_welcomeStep < 3) {
+      _welcomeStep += 1;
+      renderWelcomeStep();
+      if (_welcomeStep === 2) {
+        $("welcomeDeviceCount").textContent = "Scanning for devices...";
+        refreshNetworkScanners().then(() => {
+          if (_welcomeStep === 2) renderWelcomeDevices();
+        });
+      }
+    }
+  };
   $("btnWelcomeSkip").onclick = async () => {
     $("welcomeModal").classList.add("hidden");
     await saveConfigPatch({ onboarded: true });
