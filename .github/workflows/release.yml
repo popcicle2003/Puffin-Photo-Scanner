@@ -37,7 +37,11 @@ jobs:
             --icon "$RES/puffin.icns" \
             --osx-bundle-identifier "com.puffin.photoscanner" \
             --paths "$RES" \
+            --paths "$RES/puffin/z300_driver" \
             --add-data "$RES/puffin/static:puffin/static" \
+            --add-data "$RES/puffin/z300_driver:puffin/z300_driver" \
+            --collect-all "libusb_package" \
+            --hidden-import "usb.core" \
             --hidden-import "uvicorn.logging" \
             --hidden-import "uvicorn.loops" \
             --hidden-import "uvicorn.loops.auto" \

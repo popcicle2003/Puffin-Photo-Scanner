@@ -129,7 +129,7 @@ function render() {
       ? `Connected over network (AirScan · ${$("ctxDpi").value} DPI). Place 1–4 photos on the bed with a small gap between them and click Scan Photo.`
       : `Connected over network (AirScan · ${$("ctxDpi").value} DPI). Place 1 photo on the bed and click Scan Photo.`
     : isUsb
-      ? "USB scanner connected. Feed photos one at a time into the scanner or Hot-Folder."
+      ? `USB Z300 connected (${$("ctxDpi").value} DPI). Insert a photo into the feed slot and click Scan Photo.`
       : "Drop photos onto this window, or click Choose Files to begin.";
   $("btnAirScan").classList.toggle("hidden", !(activeScanner || isUsb));
 
@@ -425,12 +425,8 @@ async function updateCurrentItem(patch, recordUndo = true) {
 
 async function runAirScan() {
   const baseUrl = $("networkScannerSelect").value;
-  if (baseUrl === "__usb__") {
-    showToast("Plustek Z300 detected over USB! Direct USB feed driver is being wired next—for now, scans dropped into your Hot-Folder import automatically.", 5000);
-    return;
-  }
   if (!baseUrl) {
-    showToast("No Wi-Fi AirScan scanner selected — click ↻ to search again", 3500);
+    showToast("No scanner selected — click ↻ to search again", 3500);
     return;
   }
   const btn = $("btnAirScan");
@@ -439,6 +435,34 @@ async function runAirScan() {
   btn.blur();
   const prevText = btn.textContent;
   btn.textContent = "Scanning...";
+
+  if (baseUrl === "__usb__") {
+    showToast("Waiting for photo in Z300 feed slot (up to 15s)...", 12000);
+    try {
+      const res = await api("/api/scan/usb", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          dpi: Number($("ctxDpi").value || 300),
+          wait_sec: 15.0,
+        }),
+      });
+      if (res.item) {
+        state.selectedId = res.item.id;
+        state.previewBust = Date.now();
+        await refreshState();
+        switchTab("edit");
+      }
+      showToast("Scanned photo from Plustek Z300!");
+    } catch (e) {
+      showToast(`Z300 scan failed: ${e.message}`, 5000);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = prevText;
+    }
+    return;
+  }
+
   showToast("Scanning from Wi-Fi scanner...", 8000);
   try {
     const res = await api("/api/scan/network", {

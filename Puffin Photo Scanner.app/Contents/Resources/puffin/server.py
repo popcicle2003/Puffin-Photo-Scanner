@@ -53,6 +53,7 @@ config: AppConfig = load_config()
 queue = ScanQueue()
 _sim_counter = 0
 _airscan_lock = asyncio.Lock()
+_usb_lock = asyncio.Lock()
 _usb_cache = {"ts": 0.0, "data": {"connected": False, "model": None, "mode": "Hot-Folder + AirScan"}}
 
 
@@ -105,6 +106,11 @@ class NetworkScanRequest(BaseModel):
     base_url: str
     dpi: Optional[int] = None
     split_bed: bool = True
+
+
+class UsbScanRequest(BaseModel):
+    dpi: Optional[int] = None
+    wait_sec: float = 15.0
 
 
 class OpenFolderRequest(BaseModel):
@@ -327,6 +333,40 @@ async def scan_from_network(body: NetworkScanRequest) -> dict:
             asyncio.create_task(_auto_describe_item(item.id))
         added.append(_serialize_item(item))
     return {"added": added}
+
+
+@app.post("/api/scan/usb")
+async def scan_from_usb(body: UsbScanRequest) -> dict:
+    if _usb_lock.locked():
+        raise HTTPException(status_code=429, detail="A USB scan is already in progress.")
+    dpi = body.dpi or config.processing.dpi
+    async with _usb_lock:
+        try:
+            from puffin.z300_usb import scan_z300_usb
+            raw_path = await asyncio.to_thread(
+                scan_z300_usb,
+                STAGING_DIR,
+                dpi,
+                body.wait_sec,
+            )
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+
+    item = queue.add_file(
+        file_path=raw_path,
+        box_name=config.session.box_name,
+        divider_name=config.session.divider_name,
+        date_taken=config.session.default_date,
+        fuzzy_date=config.session.fuzzy_date_label,
+        defaults=_current_defaults(),
+        location=config.session.default_location,
+        keywords=config.session.default_keywords,
+        source_kind="usb",
+        move_file=True,
+    )
+    if config.processing.auto_describe and config.gemini_api_key.strip():
+        asyncio.create_task(_auto_describe_item(item.id))
+    return {"item": _serialize_item(item)}
 
 
 @app.post("/api/scan/simulate")
