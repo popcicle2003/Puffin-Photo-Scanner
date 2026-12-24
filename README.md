@@ -9,7 +9,13 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/puffin_app.png" width="860" alt="Puffin Photo Scanner Screenshot" />
+  <img src="docs/screenshots/setup_scan.png" width="860" alt="Puffin Setup and Scan" />
+</p>
+
+### Edit & Triage + First-Run Welcome Wizard
+<p align="center">
+  <img src="docs/screenshots/edit_process.png" width="420" alt="Puffin Edit and Process" />
+  <img src="docs/screenshots/welcome_wizard.png" width="420" alt="Puffin Welcome Wizard" />
 </p>
 
 ---
