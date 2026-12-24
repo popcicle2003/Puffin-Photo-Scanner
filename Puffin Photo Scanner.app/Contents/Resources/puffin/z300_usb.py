@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import sys
+import time
 import uuid
 from pathlib import Path
 
 import numpy as np
+import usb.core
+import usb.util
 from PIL import Image
 
 _DRIVER_DIR = Path(__file__).resolve().parent / "z300_driver"
@@ -17,19 +20,58 @@ from driver import build_tables, geometry, open_device, scan, wait_for_paper  # 
 from postprocess import align_channels, fill_segment_gaps, orient, trim_dark  # type: ignore
 
 
+def _open_with_recovery():
+    dev = open_device()
+    try:
+        dev.dev.set_configuration()
+    except usb.core.USBError:
+        pass
+    try:
+        dev.read_reg(0x00, timeout=1200)
+        return dev
+    except usb.core.USBError:
+        # Attempt a clean USB bus reset if a previous handle was left open
+        try:
+            dev.dev.reset()
+        except Exception:
+            pass
+        usb.util.dispose_resources(dev.dev)
+        time.sleep(0.8)
+        dev = open_device()
+        try:
+            dev.dev.set_configuration()
+        except usb.core.USBError:
+            pass
+        try:
+            dev.read_reg(0x00, timeout=1500)
+            return dev
+        except usb.core.USBError as exc:
+            usb.util.dispose_resources(dev.dev)
+            raise RuntimeError(
+                "Plustek Z300 USB timed out (orange light). Unplug & replug the Z300 USB/power once to reset it."
+            ) from exc
+
+
 def scan_z300_usb(staging_dir: Path, dpi: int = 300, wait_sec: float = 15.0) -> Path:
     """Wait for a photo in the Z300 feed slot, scan at 300 or 600 DPI, and save PNG."""
     if dpi not in (300, 600):
         dpi = 300
 
     staging_dir.mkdir(parents=True, exist_ok=True)
-    dev = open_device()
+    dev = _open_with_recovery()
 
-    if not wait_for_paper(dev, wait_sec):
-        raise RuntimeError("No photo detected in the Plustek Z300 feed slot. Insert a photo and click Scan Photo.")
+    try:
+        if not wait_for_paper(dev, wait_sec):
+            raise RuntimeError("No photo detected in the Plustek Z300 feed slot. Insert a photo and click Scan Photo.")
 
-    tables = build_tables(dev, shading="flash", dpi=dpi)
-    raw = scan(dev, tables, dpi=dpi)
+        tables = build_tables(dev, shading="flash", dpi=dpi)
+        raw = scan(dev, tables, dpi=dpi)
+    finally:
+        try:
+            usb.util.release_interface(dev.dev, 0)
+        except Exception:
+            pass
+        usb.util.dispose_resources(dev.dev)
 
     g = geometry(dpi)
     lines = len(raw) // g["stride"]
