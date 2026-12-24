@@ -244,7 +244,11 @@
           <div class="canvas-footer">
             <button class="btn btn-danger" id="btnDiscard" title="Remove this scan from queue without saving (Shortcut: Backspace)">Discard (⌫)</button>
             <div class="shortcut-hint">Shortcuts: <strong>Enter</strong> Save &amp; Next · <strong>R</strong> Rotate · <strong>C</strong> Crop · <strong>E</strong> Color</div>
-            <button class="btn btn-success btn-lg" id="btnAccept" title="Save processed JPEG to Scanned Photos/ and raw negative to Negatives/ (Shortcut: Enter)">Save &amp; Next (Enter) →</button>
+            <div style="display:flex;align-items:center;gap:10px;">
+              <label class="chk" title="Automatically start the next scan on your selected scanner as soon as the queue is empty after saving"><input type="checkbox" id="chkAutoScanNext" /> Auto-Scan Next</label>
+              <button class="btn btn-primary btn-lg" id="btnSaveAndScan" title="Save this photo and immediately trigger the next scan on your active scanner">Save &amp; Scan Next</button>
+              <button class="btn btn-success btn-lg" id="btnAccept" title="Save processed JPEG to Scanned Photos/ and raw negative to Negatives/ (Shortcut: Enter)">Save &amp; Next (Enter) →</button>
+            </div>
           </div>
         </div>
 

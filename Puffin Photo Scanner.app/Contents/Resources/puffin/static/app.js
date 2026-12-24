@@ -513,7 +513,7 @@ async function uploadFiles(files) {
   showToast(`Added ${res.added.length} photo(s)`);
 }
 
-async function acceptCurrent() {
+async function acceptCurrent(triggerScanAfter = false) {
   const item = getSelectedItem();
   if (!item) return;
   const dc = item.date_check || {};
@@ -527,6 +527,11 @@ async function acceptCurrent() {
   state.previewBust = Date.now();
   showToast(`Saved! (${res.live_path.split("/").slice(-3).join("/")})`);
   await refreshState();
+
+  const shouldAutoScan = triggerScanAfter || ($("chkAutoScanNext").checked && (state.data?.queue?.length || 0) === 0);
+  if (shouldAutoScan && $("networkScannerSelect").value) {
+    runAirScan();
+  }
 }
 
 async function discardCurrent() {
@@ -1155,7 +1160,8 @@ function initApp() {
   $("itemKeywords").onchange = (e) => updateCurrentItem({ keywords: e.target.value });
   $("itemDesc").onchange = (e) => updateCurrentItem({ description: e.target.value });
 
-  $("btnAccept").onclick = acceptCurrent;
+  $("btnAccept").onclick = () => acceptCurrent(false);
+  $("btnSaveAndScan").onclick = () => acceptCurrent(true);
   $("btnDiscard").onclick = discardCurrent;
   $("btnAiDescribe").onclick = aiDescribeCurrent;
   $("btnAiRestore").onclick = aiRestoreCurrent;
