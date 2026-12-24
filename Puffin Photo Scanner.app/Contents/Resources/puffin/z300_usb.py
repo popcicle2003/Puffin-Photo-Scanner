@@ -16,8 +16,30 @@ _DRIVER_DIR = Path(__file__).resolve().parent / "z300_driver"
 if str(_DRIVER_DIR) not in sys.path:
     sys.path.insert(0, str(_DRIVER_DIR))
 
-from driver import build_tables, geometry, open_device, scan, wait_for_paper  # type: ignore
+from driver import build_tables, geometry, open_device, paper_present, scan, wait_for_paper  # type: ignore
 from postprocess import align_channels, fill_segment_gaps, orient, trim_dark  # type: ignore
+
+
+def check_z300_paper() -> bool:
+    """Quickly poll Z300 paper sensor and release USB handle immediately."""
+    try:
+        dev = open_device()
+    except Exception:
+        return False
+    try:
+        try:
+            dev.dev.set_configuration()
+        except usb.core.USBError:
+            pass
+        return bool(paper_present(dev))
+    except Exception:
+        return False
+    finally:
+        try:
+            usb.util.release_interface(dev.dev, 0)
+        except Exception:
+            pass
+        usb.util.dispose_resources(dev.dev)
 
 
 def _open_with_recovery():

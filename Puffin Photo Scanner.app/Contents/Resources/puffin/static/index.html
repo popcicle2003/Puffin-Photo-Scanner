@@ -88,6 +88,9 @@
               <label class="chk-box" title="Automatically detect and split 2–4 separated photos placed on a flatbed scanner into individual items">
                 <input type="checkbox" id="chkSplitBed" checked /> Split Multi-Photo Bed
               </label>
+              <label class="chk-box" title="Z300 Auto-Feed: automatically scan as soon as a photo is inserted into the feed slot">
+                <input type="checkbox" id="stickyAutoFeed" /> Auto-Feed (Z300)
+              </label>
             </div>
 
             <div class="card-actions">
@@ -245,6 +248,7 @@
             <button class="btn btn-danger" id="btnDiscard" title="Remove this scan from queue without saving (Shortcut: Backspace)">Discard (⌫)</button>
             <div class="shortcut-hint">Shortcuts: <strong>Enter</strong> Save &amp; Next · <strong>R</strong> Rotate · <strong>C</strong> Crop · <strong>E</strong> Color</div>
             <div style="display:flex;align-items:center;gap:10px;">
+              <label class="chk" title="Z300 Auto-Feed: automatically scan whenever you insert a photo into the Z300"><input type="checkbox" id="editAutoFeed" /> Auto-Feed</label>
               <label class="chk" title="Automatically start the next scan on your selected scanner as soon as the queue is empty after saving"><input type="checkbox" id="chkAutoScanNext" /> Auto-Scan Next</label>
               <button class="btn btn-primary btn-lg" id="btnSaveAndScan" title="Save this photo and immediately trigger the next scan on your active scanner">Save &amp; Scan Next</button>
               <button class="btn btn-success btn-lg" id="btnAccept" title="Save processed JPEG to Scanned Photos/ and raw negative to Negatives/ (Shortcut: Enter)">Save &amp; Next (Enter) →</button>

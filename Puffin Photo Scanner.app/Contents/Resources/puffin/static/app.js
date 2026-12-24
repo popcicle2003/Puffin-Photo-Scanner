@@ -149,6 +149,8 @@ function render() {
   $("stickyRotate").checked = !!proc.auto_rotate;
   $("stickyColor").checked = !!proc.auto_color;
   $("stickyDescribe").checked = !!proc.auto_describe;
+  $("stickyAutoFeed").checked = !!proc.auto_feed_usb;
+  $("editAutoFeed").checked = !!proc.auto_feed_usb;
 
   $("boxSuggestions").innerHTML = (d.boxes || []).map((b) => `<option value="${b}">`).join("");
   $("dividerSuggestions").innerHTML = (d.dividers || []).map((v) => `<option value="${v}">`).join("");
@@ -1047,6 +1049,8 @@ function initApp() {
   $("stickyRotate").onchange = (e) => saveConfigPatch({ auto_rotate: e.target.checked });
   $("stickyColor").onchange = (e) => saveConfigPatch({ auto_color: e.target.checked });
   $("stickyDescribe").onchange = (e) => saveConfigPatch({ auto_describe: e.target.checked });
+  $("stickyAutoFeed").onchange = (e) => saveConfigPatch({ auto_feed_usb: e.target.checked });
+  $("editAutoFeed").onchange = (e) => saveConfigPatch({ auto_feed_usb: e.target.checked });
 
   // Scanners & uploads
   $("networkScannerSelect").onchange = (e) => {

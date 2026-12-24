@@ -39,6 +39,7 @@ class ProcessingDefaults:
     auto_rotate: bool = True
     auto_color: bool = True
     auto_describe: bool = False
+    auto_feed_usb: bool = False
     dpi: int = 300
     crop_margin_px: int = 6
     mom_mode: bool = False
@@ -118,6 +119,7 @@ def load_config(path: Optional[Path] = None) -> AppConfig:
             auto_rotate=bool(proc_raw.get("auto_rotate", True)),
             auto_color=bool(proc_raw.get("auto_color", True)),
             auto_describe=bool(proc_raw.get("auto_describe", False)),
+            auto_feed_usb=bool(proc_raw.get("auto_feed_usb", False)),
             dpi=int(proc_raw.get("dpi", 300)),
             crop_margin_px=int(proc_raw.get("crop_margin_px", 6)),
             mom_mode=bool(proc_raw.get("mom_mode", False)),

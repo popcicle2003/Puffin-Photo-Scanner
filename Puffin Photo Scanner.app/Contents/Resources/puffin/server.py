@@ -82,6 +82,7 @@ class ConfigUpdate(BaseModel):
     auto_rotate: Optional[bool] = None
     auto_color: Optional[bool] = None
     auto_describe: Optional[bool] = None
+    auto_feed_usb: Optional[bool] = None
     dpi: Optional[int] = None
     mom_mode: Optional[bool] = None
     box_name: Optional[str] = None
@@ -162,11 +163,49 @@ async def _hot_folder_loop() -> None:
         await asyncio.sleep(1.2)
 
 
+async def _usb_auto_feed_loop() -> None:
+    """Poll Z300 paper sensor when Auto-Feed is enabled and scan automatically on insert."""
+    while True:
+        try:
+            if config.processing.auto_feed_usb:
+                lock = _get_usb_lock()
+                if not lock.locked():
+                    from puffin.z300_usb import check_z300_paper, scan_z300_usb
+                    has_paper = await asyncio.to_thread(check_z300_paper)
+                    if has_paper and not lock.locked():
+                        async with lock:
+                            raw_path = await asyncio.to_thread(
+                                scan_z300_usb,
+                                STAGING_DIR,
+                                config.processing.dpi,
+                                1.0,
+                            )
+                        item = queue.add_file(
+                            file_path=raw_path,
+                            box_name=config.session.box_name,
+                            divider_name=config.session.divider_name,
+                            date_taken=config.session.default_date,
+                            fuzzy_date=config.session.fuzzy_date_label,
+                            defaults=_current_defaults(),
+                            location=config.session.default_location,
+                            keywords=config.session.default_keywords,
+                            source_kind="usb",
+                            move_file=True,
+                        )
+                        if config.processing.auto_describe and config.gemini_api_key.strip():
+                            asyncio.create_task(_auto_describe_item(item.id))
+                        await asyncio.sleep(1.0)
+        except Exception:
+            await asyncio.sleep(1.5)
+        await asyncio.sleep(0.45)
+
+
 @app.on_event("startup")
 async def on_startup() -> None:
     init_db()
     sync_existing_library(Path(config.photo_root_dir))
     asyncio.create_task(_hot_folder_loop())
+    asyncio.create_task(_usb_auto_feed_loop())
 
 
 @app.get("/")
@@ -244,6 +283,8 @@ async def update_config(body: ConfigUpdate) -> dict:
         config.processing.auto_color = body.auto_color
     if body.auto_describe is not None:
         config.processing.auto_describe = body.auto_describe
+    if body.auto_feed_usb is not None:
+        config.processing.auto_feed_usb = body.auto_feed_usb
     if body.dpi is not None:
         config.processing.dpi = body.dpi
     if body.mom_mode is not None:
