@@ -173,10 +173,15 @@ input:focus, select:focus, textarea:focus { border-color: var(--primary); }
 .ps-edge.s { bottom: -5px; left: 10px; right: 10px; height: 10px; cursor: ns-resize; }
 .ps-edge.w { left: -5px; top: 10px; bottom: 10px; width: 10px; cursor: ew-resize; }
 .ps-edge.e { right: -5px; top: 10px; bottom: 10px; width: 10px; cursor: ew-resize; }
+.ps-rot-zone { position: absolute; width: 18px; height: 18px; cursor: grab; }
+.ps-rot-zone.nw { top: -20px; left: -20px; }
+.ps-rot-zone.ne { top: -20px; right: -20px; }
+.ps-rot-zone.sw { bottom: -20px; left: -20px; }
+.ps-rot-zone.se { bottom: -20px; right: -20px; }
 .ps-crop-bar {
-  position: absolute; bottom: -38px; left: 50%; transform: translateX(-50%);
-  display: flex; gap: 6px; background: var(--panel); padding: 4px 8px;
-  border-radius: 8px; border: 1px solid var(--border); white-space: nowrap;
+  position: absolute; bottom: -44px; left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 7px; background: var(--panel); padding: 5px 10px;
+  border-radius: 9px; border: 1px solid var(--border); white-space: nowrap;
 }
 
 .manual-drawer {

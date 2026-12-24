@@ -7,6 +7,7 @@ const state = {
   manualOpen: false,
   cropMode: false,
   psCrop: [0.1, 0.1, 0.9, 0.9], // [x1, y1, x2, y2] in 0..1
+  psAngle: 0,
   undoStack: [],
   galleryList: [],
   lightboxIdx: -1,
@@ -557,6 +558,9 @@ function positionPsCropBox() {
   box.style.width = `${(x2 - x1) * r.width}px`;
   box.style.height = `${(y2 - y1) * r.height}px`;
   box.classList.remove("hidden");
+  img.style.transform = `rotate(${-state.psAngle}deg)`;
+  $("psCropAngle").value = String(state.psAngle);
+  $("psCropAngleVal").textContent = `${state.psAngle}°`;
 }
 
 function setupDragCrop() {
@@ -568,17 +572,30 @@ function setupDragCrop() {
     if (!state.cropMode || e.target.closest(".ps-crop-bar")) return;
     e.preventDefault();
     const dir = e.target.dataset?.dir || "move";
+    const rect = img.getBoundingClientRect();
     drag = {
       dir,
       startX: e.clientX,
       startY: e.clientY,
       startCrop: [...state.psCrop],
-      imgRect: img.getBoundingClientRect(),
+      startAngle: state.psAngle,
+      cx: rect.left + rect.width / 2,
+      cy: rect.top + rect.height / 2,
+      imgRect: rect,
     };
   };
 
   window.addEventListener("mousemove", (e) => {
     if (!drag) return;
+    if (drag.dir === "rot") {
+      const a0 = Math.atan2(drag.startY - drag.cy, drag.startX - drag.cx);
+      const a1 = Math.atan2(e.clientY - drag.cy, e.clientX - drag.cx);
+      const degDelta = ((a1 - a0) * 180) / Math.PI;
+      const next = Math.max(-15, Math.min(15, Math.round((drag.startAngle - degDelta) * 2) / 2));
+      state.psAngle = next;
+      positionPsCropBox();
+      return;
+    }
     const dx = (e.clientX - drag.startX) / drag.imgRect.width;
     const dy = (e.clientY - drag.startY) / drag.imgRect.height;
     let [x1, y1, x2, y2] = drag.startCrop;
@@ -1044,20 +1061,29 @@ function initApp() {
     state.cropMode = !state.cropMode;
     if (state.cropMode) {
       state.psCrop = it.params.crop_rect ? [...it.params.crop_rect] : [0.08, 0.08, 0.92, 0.92];
+      state.psAngle = it.params.fine_angle || 0;
+    } else {
+      $("previewImg").style.transform = "";
     }
     state.previewBust = Date.now();
     render();
   };
+  $("psCropAngle").oninput = (e) => {
+    state.psAngle = Number(e.target.value);
+    positionPsCropBox();
+  };
   $("btnApplyPsCrop").onclick = async () => {
     state.cropMode = false;
     $("psCropBox").classList.add("hidden");
+    $("previewImg").style.transform = "";
     const norm = state.psCrop.map((v) => Number(v.toFixed(4)));
-    await updateCurrentItem({ crop_rect: norm });
-    showToast("Crop updated!");
+    await updateCurrentItem({ crop_rect: norm, fine_angle: state.psAngle });
+    showToast("Crop & straighten applied!");
   };
   $("btnCancelPsCrop").onclick = () => {
     state.cropMode = false;
     $("psCropBox").classList.add("hidden");
+    $("previewImg").style.transform = "";
     state.previewBust = Date.now();
     render();
   };
