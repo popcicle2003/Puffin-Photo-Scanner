@@ -52,8 +52,22 @@ app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 config: AppConfig = load_config()
 queue = ScanQueue()
 _sim_counter = 0
-_airscan_lock = asyncio.Lock()
-_usb_lock = asyncio.Lock()
+_airscan_lock: Optional[asyncio.Lock] = None
+_usb_lock: Optional[asyncio.Lock] = None
+
+
+def _get_airscan_lock() -> asyncio.Lock:
+    global _airscan_lock
+    if _airscan_lock is None:
+        _airscan_lock = asyncio.Lock()
+    return _airscan_lock
+
+
+def _get_usb_lock() -> asyncio.Lock:
+    global _usb_lock
+    if _usb_lock is None:
+        _usb_lock = asyncio.Lock()
+    return _usb_lock
 _usb_cache = {"ts": 0.0, "data": {"connected": False, "model": None, "mode": "Hot-Folder + AirScan"}}
 
 
@@ -298,10 +312,11 @@ async def list_network_scanners() -> dict:
 
 @app.post("/api/scan/network")
 async def scan_from_network(body: NetworkScanRequest) -> dict:
-    if _airscan_lock.locked():
+    lock = _get_airscan_lock()
+    if lock.locked():
         raise HTTPException(status_code=429, detail="A scan is already in progress. Please wait.")
     dpi = body.dpi or config.processing.dpi
-    async with _airscan_lock:
+    async with lock:
         try:
             raw_path = await scan_escl_platen(
                 base_url=body.base_url,
@@ -337,10 +352,11 @@ async def scan_from_network(body: NetworkScanRequest) -> dict:
 
 @app.post("/api/scan/usb")
 async def scan_from_usb(body: UsbScanRequest) -> dict:
-    if _usb_lock.locked():
+    lock = _get_usb_lock()
+    if lock.locked():
         raise HTTPException(status_code=429, detail="A USB scan is already in progress.")
     dpi = body.dpi or config.processing.dpi
-    async with _usb_lock:
+    async with lock:
         try:
             from puffin.z300_usb import scan_z300_usb
             raw_path = await asyncio.to_thread(
