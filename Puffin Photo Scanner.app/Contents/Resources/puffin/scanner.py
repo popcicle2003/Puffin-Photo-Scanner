@@ -166,27 +166,32 @@ class ScanQueue:
 
 
 def detect_plustek_z300() -> dict:
-    """Probe macOS USB bus for Plustek ePhoto Z300 (vendor 0x07b3)."""
+    """Probe macOS USB bus via ioreg (Apple Silicon & Intel) for Plustek ePhoto Z300."""
     try:
         res = subprocess.run(
-            ["system_profiler", "SPUSBDataType"],
+            ["ioreg", "-rc", "IOUSBHostDevice", "-l"],
             capture_output=True,
             text=True,
             timeout=3,
         )
         out = res.stdout or ""
         lower = out.lower()
-        found = ("plustek" in lower) or ("0x07b3" in lower) or ("z300" in lower)
+        found = (
+            ("plustek" in lower)
+            or ("photo scanner(m21)" in lower)
+            or ('"idvendor" = 1971' in lower)
+            or ("0x07b3" in lower)
+        )
         return {
             "connected": found,
             "model": "Plustek ePhoto Z300" if found else None,
-            "mode": "Hot-Folder + USB Ready" if found else "Waiting for Scanner (Hot-Folder / Simulator active)",
+            "mode": "USB Connected (Plustek Z300)" if found else "Hot-Folder / AirScan",
         }
     except Exception:
         return {
             "connected": False,
             "model": None,
-            "mode": "Hot-Folder / Simulator active",
+            "mode": "Hot-Folder / AirScan",
         }
 
 

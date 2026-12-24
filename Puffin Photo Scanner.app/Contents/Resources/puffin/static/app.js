@@ -131,7 +131,7 @@ function render() {
     : isUsb
       ? "USB scanner connected. Feed photos one at a time into the scanner or Hot-Folder."
       : "Drop photos onto this window, or click Choose Files to begin.";
-  $("btnAirScan").classList.toggle("hidden", !activeScanner);
+  $("btnAirScan").classList.toggle("hidden", !(activeScanner || isUsb));
 
   // Setup context inputs
   if (document.activeElement !== $("ctxBox")) $("ctxBox").value = sess.box_name || "";
@@ -328,6 +328,7 @@ async function refreshState() {
 async function refreshNetworkScanners() {
   syncDeviceDropdowns(`<option value="">Searching scanners...</option>`, "");
   try {
+    await refreshState();
     const res = await api("/api/scanners/network");
     state.scanners = res.scanners || [];
     renderDeviceOptions();
@@ -424,6 +425,10 @@ async function updateCurrentItem(patch, recordUndo = true) {
 
 async function runAirScan() {
   const baseUrl = $("networkScannerSelect").value;
+  if (baseUrl === "__usb__") {
+    showToast("Plustek Z300 detected over USB! Direct USB feed driver is being wired next—for now, scans dropped into your Hot-Folder import automatically.", 5000);
+    return;
+  }
   if (!baseUrl) {
     showToast("No Wi-Fi AirScan scanner selected — click ↻ to search again", 3500);
     return;
@@ -867,7 +872,7 @@ function initApp() {
   refreshState().then(() => {
     renderDeviceOptions();
     const box = state.data?.config?.session?.box_name;
-    if (box) {
+    if (state.data?.config?.onboarded && box) {
       $("sessionBannerBox").textContent = box;
       $("sessionBanner").classList.remove("hidden");
     }

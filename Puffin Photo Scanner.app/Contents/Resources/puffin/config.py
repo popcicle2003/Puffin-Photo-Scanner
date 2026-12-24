@@ -46,9 +46,9 @@ class ProcessingDefaults:
 
 @dataclass
 class SessionContext:
-    box_name: str = "1990 - Box 1"
+    box_name: str = ""
     divider_name: str = ""
-    default_date: str = "1990"
+    default_date: str = ""
     fuzzy_date_label: str = ""
     default_location: str = ""
     default_keywords: str = ""
@@ -123,9 +123,9 @@ def load_config(path: Optional[Path] = None) -> AppConfig:
             mom_mode=bool(proc_raw.get("mom_mode", False)),
         ),
         session=SessionContext(
-            box_name=sess_raw.get("box_name", "1990 - Box 1"),
+            box_name=sess_raw.get("box_name", ""),
             divider_name=sess_raw.get("divider_name", ""),
-            default_date=sess_raw.get("default_date", "1990"),
+            default_date=sess_raw.get("default_date", ""),
             fuzzy_date_label=sess_raw.get("fuzzy_date_label", ""),
             default_location=sess_raw.get("default_location", ""),
             default_keywords=sess_raw.get("default_keywords", ""),
