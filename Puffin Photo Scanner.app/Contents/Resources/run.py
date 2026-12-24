@@ -29,7 +29,8 @@ def _wait_for_server(host: str, port: int, timeout: float = 10.0) -> None:
 
 
 def _start_server(port: int) -> None:
-    uvicorn.run("puffin.server:app", host=HOST, port=port, log_level="warning")
+    from puffin.server import app
+    uvicorn.run(app, host=HOST, port=port, log_level="warning")
 
 
 def _set_macos_app_name(name: str = "Puffin Photo Scanner") -> None:

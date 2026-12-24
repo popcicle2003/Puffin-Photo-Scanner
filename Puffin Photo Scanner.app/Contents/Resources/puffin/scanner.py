@@ -13,10 +13,11 @@ from typing import Dict, List, Optional
 import cv2
 import numpy as np
 
+from puffin.config import APP_SUPPORT_DIR
 from puffin.processor import EditParams
 
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".bmp"}
-STAGING_DIR = Path(__file__).resolve().parent.parent / ".puffin_staging"
+STAGING_DIR = APP_SUPPORT_DIR / "staging"
 
 
 @dataclass

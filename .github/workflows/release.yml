@@ -1,0 +1,68 @@
+name: Build & Release macOS App
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+jobs:
+  build-macos:
+    runs-on: macos-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies & PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r "Puffin Photo Scanner.app/Contents/Resources/requirements.txt"
+          pip install pyinstaller
+
+      - name: Build standalone Puffin Photo Scanner.app
+        run: |
+          RES="Puffin Photo Scanner.app/Contents/Resources"
+          pyinstaller \
+            --noconfirm \
+            --windowed \
+            --name "Puffin Photo Scanner" \
+            --icon "$RES/puffin.icns" \
+            --osx-bundle-identifier "com.puffin.photoscanner" \
+            --paths "$RES" \
+            --add-data "$RES/puffin/static:puffin/static" \
+            --hidden-import "uvicorn.logging" \
+            --hidden-import "uvicorn.loops" \
+            --hidden-import "uvicorn.loops.auto" \
+            --hidden-import "uvicorn.protocols" \
+            --hidden-import "uvicorn.protocols.http" \
+            --hidden-import "uvicorn.protocols.http.auto" \
+            --hidden-import "uvicorn.lifespan" \
+            --hidden-import "uvicorn.lifespan.on" \
+            "$RES/run.py"
+
+      - name: Package into DMG
+        run: |
+          mkdir -p dmg_stage
+          cp -R "dist/Puffin Photo Scanner.app" dmg_stage/
+          ln -s /Applications dmg_stage/Applications
+          hdiutil create -volname "Puffin Photo Scanner" -srcfolder dmg_stage -ov -format UDZO "Puffin-Photo-Scanner-macOS.dmg"
+
+      - name: Upload DMG to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: Puffin-Photo-Scanner-macOS.dmg
+
+      - name: Upload DMG Workflow Artifact (for manual runs)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Puffin-Photo-Scanner-macOS
+          path: Puffin-Photo-Scanner-macOS.dmg
