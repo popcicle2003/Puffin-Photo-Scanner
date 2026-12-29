@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="Puffin%20Photo%20Scanner.app/Contents/Resources/puffin/static/puffin_logo.png" width="120" alt="Puffin Photo Scanner Logo" />
+  <img src="assets/puffin_logo.png" width="120" alt="Puffin Photo Scanner Logo" />
 </p>
 
 <h1 align="center">Puffin Photo Scanner</h1>
@@ -43,10 +43,18 @@
 
 ---
 
-## Quick Start (macOS)
+## Download & Install (macOS, Windows, Linux)
 
-1. Clone this repository:
-   ```zsh
-   git clone https://github.com/popcicle2003/Puffin-Photo-Scanner.git ~/Applications/Puffin-Photo-Scanner
-   ```
-2. Double-click **`Puffin Photo Scanner.app`** (first launch automatically sets up its local Python virtual environment inside the `.app` bundle).
+Download the latest standalone build from **[GitHub Releases](https://github.com/popcicle2003/Puffin-Photo-Scanner/releases)**:
+* **macOS:** `Puffin-Photo-Scanner-macOS.dmg` (drag to Applications)
+* **Windows 11:** `Puffin-Photo-Scanner-Windows.zip` (unzip and run `Puffin Photo Scanner.exe`)
+* **Linux:** `Puffin-Photo-Scanner-Linux.tar.gz`
+
+### Run from Source
+```zsh
+git clone https://github.com/popcicle2003/Puffin-Photo-Scanner.git
+cd Puffin-Photo-Scanner
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+python run.py
+```

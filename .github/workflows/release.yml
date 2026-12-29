@@ -28,7 +28,7 @@ jobs:
       - name: Install Python dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r "Puffin Photo Scanner.app/Contents/Resources/requirements.txt"
+          pip install -r requirements.txt
       - name: Run Puffin pipeline & API tests
         run: python tests/test_pipeline.py
 
@@ -46,21 +46,20 @@ jobs:
       - name: Install dependencies & PyInstaller
         run: |
           python -m pip install --upgrade pip
-          pip install -r "Puffin Photo Scanner.app/Contents/Resources/requirements.txt"
+          pip install -r requirements.txt
           pip install pyinstaller
       - name: Build Puffin Photo Scanner.app
         run: |
-          RES="Puffin Photo Scanner.app/Contents/Resources"
           pyinstaller \
             --noconfirm \
             --windowed \
             --name "Puffin Photo Scanner" \
-            --icon "$RES/puffin.icns" \
+            --icon "assets/puffin.icns" \
             --osx-bundle-identifier "com.puffin.photoscanner" \
-            --paths "$RES" \
-            --paths "$RES/puffin/z300_driver" \
-            --add-data "$RES/puffin/static:puffin/static" \
-            --add-data "$RES/puffin/z300_driver:puffin/z300_driver" \
+            --paths "." \
+            --paths "puffin/z300_driver" \
+            --add-data "puffin/static:puffin/static" \
+            --add-data "puffin/z300_driver:puffin/z300_driver" \
             --collect-all "libusb_package" \
             --collect-all "zeroconf" \
             --hidden-import "usb.core" \
@@ -72,7 +71,7 @@ jobs:
             --hidden-import "uvicorn.protocols.http.auto" \
             --hidden-import "uvicorn.lifespan" \
             --hidden-import "uvicorn.lifespan.on" \
-            "$RES/run.py"
+            run.py
       - name: Package DMG
         run: |
           mkdir -p dmg_stage
@@ -104,21 +103,20 @@ jobs:
       - name: Install dependencies & PyInstaller
         run: |
           python -m pip install --upgrade pip
-          pip install -r "Puffin Photo Scanner.app/Contents/Resources/requirements.txt"
+          pip install -r requirements.txt
           pip install pyinstaller
       - name: Build Windows App
         shell: pwsh
         run: |
-          $RES = "Puffin Photo Scanner.app/Contents/Resources"
           pyinstaller `
             --noconfirm `
             --windowed `
             --name "Puffin Photo Scanner" `
-            --icon "$RES/puffin.ico" `
-            --paths "$RES" `
-            --paths "$RES/puffin/z300_driver" `
-            --add-data "$RES/puffin/static;puffin/static" `
-            --add-data "$RES/puffin/z300_driver;puffin/z300_driver" `
+            --icon "assets/puffin.ico" `
+            --paths "." `
+            --paths "puffin/z300_driver" `
+            --add-data "puffin/static;puffin/static" `
+            --add-data "puffin/z300_driver;puffin/z300_driver" `
             --collect-all "libusb_package" `
             --collect-all "zeroconf" `
             --hidden-import "usb.core" `
@@ -130,7 +128,7 @@ jobs:
             --hidden-import "uvicorn.protocols.http.auto" `
             --hidden-import "uvicorn.lifespan" `
             --hidden-import "uvicorn.lifespan.on" `
-            "$RES/run.py"
+            run.py
           Compress-Archive -Path "dist/Puffin Photo Scanner" -DestinationPath "Puffin-Photo-Scanner-Windows.zip" -Force
       - name: Upload to Release
         if: startsWith(github.ref, 'refs/tags/')
@@ -159,19 +157,18 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y python3-gi python3-gi-cairo gir1.2-gtk-3.0 gir1.2-webkit2-4.1 || true
           python -m pip install --upgrade pip
-          pip install -r "Puffin Photo Scanner.app/Contents/Resources/requirements.txt"
+          pip install -r requirements.txt
           pip install pyinstaller
       - name: Build Linux App
         run: |
-          RES="Puffin Photo Scanner.app/Contents/Resources"
           pyinstaller \
             --noconfirm \
             --windowed \
             --name "puffin-photo-scanner" \
-            --paths "$RES" \
-            --paths "$RES/puffin/z300_driver" \
-            --add-data "$RES/puffin/static:puffin/static" \
-            --add-data "$RES/puffin/z300_driver:puffin/z300_driver" \
+            --paths "." \
+            --paths "puffin/z300_driver" \
+            --add-data "puffin/static:puffin/static" \
+            --add-data "puffin/z300_driver:puffin/z300_driver" \
             --collect-all "libusb_package" \
             --collect-all "zeroconf" \
             --hidden-import "usb.core" \
@@ -183,7 +180,7 @@ jobs:
             --hidden-import "uvicorn.protocols.http.auto" \
             --hidden-import "uvicorn.lifespan" \
             --hidden-import "uvicorn.lifespan.on" \
-            "$RES/run.py"
+            run.py
           tar -czf "Puffin-Photo-Scanner-Linux.tar.gz" -C dist "puffin-photo-scanner"
       - name: Upload to Release
         if: startsWith(github.ref, 'refs/tags/')

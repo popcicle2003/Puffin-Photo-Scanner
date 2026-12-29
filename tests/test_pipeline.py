@@ -4,8 +4,8 @@ import sys
 import tempfile
 from pathlib import Path
 
-APP_RESOURCES = Path(__file__).resolve().parent.parent / "Puffin Photo Scanner.app" / "Contents" / "Resources"
-sys.path.insert(0, str(APP_RESOURCES))
+ROOT_DIR = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT_DIR))
 
 import piexif
 from fastapi.testclient import TestClient
