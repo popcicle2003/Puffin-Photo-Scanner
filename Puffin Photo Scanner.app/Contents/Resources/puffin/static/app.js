@@ -83,16 +83,35 @@ function renderDeviceOptions() {
 function updateDpiOptions() {
   const sel = $("networkScannerSelect");
   const dpiSel = $("ctxDpi");
-  const scanner = state.scanners.find((s) => s.base_url === sel.value);
+  const badge = $("dpiStaticBadge");
+  const wrap = $("dpiWrap");
+  const activeVal = sel.value;
+
+  // Hide DPI completely when Hot-Folder / Local Files is selected
+  if (!activeVal) {
+    wrap.classList.add("hidden");
+    return;
+  }
+  wrap.classList.remove("hidden");
+
+  const scanner = state.scanners.find((s) => s.base_url === activeVal);
   const supported = scanner?.resolutions?.length ? scanner.resolutions : [300, 600];
   const currentDpi = Number(state.data?.config?.processing?.dpi || 300);
 
   dpiSel.innerHTML = supported.map((r) => `<option value="${r}">${r} DPI</option>`).join("");
-  dpiSel.value = String(supported.includes(currentDpi) ? currentDpi : supported[0]);
-  dpiSel.disabled = supported.length <= 1;
-  dpiSel.title = supported.length <= 1
-    ? `${scanner?.model || "This scanner"} only supports ${supported[0]} DPI over AirScan`
-    : "Select scan resolution";
+  const chosen = supported.includes(currentDpi) ? currentDpi : supported[0];
+  dpiSel.value = String(chosen);
+
+  if (supported.length <= 1) {
+    dpiSel.classList.add("hidden");
+    badge.classList.remove("hidden");
+    badge.textContent = `${supported[0]} DPI`;
+    wrap.title = `${scanner?.model || "This scanner"} only supports ${supported[0]} DPI over AirScan`;
+  } else {
+    dpiSel.classList.remove("hidden");
+    badge.classList.add("hidden");
+    wrap.title = "Select scan resolution";
+  }
 }
 
 function render() {
@@ -132,9 +151,10 @@ function render() {
       ? `USB Z300 connected (${$("ctxDpi").value} DPI). Insert a photo into the feed slot and click Scan Photo.`
       : "Drop photos onto this window, or click Choose Files to begin.";
   $("btnAirScan").classList.toggle("hidden", !(activeScanner || isUsb));
+  $("btnEditEmptyScan").classList.toggle("hidden", !(activeScanner || isUsb));
   $("stickyAutoFeedWrap").classList.toggle("hidden", !isUsb);
   $("editAutoFeedWrap").classList.toggle("hidden", !isUsb);
-  $("splitBedWrap").classList.toggle("hidden", !!isUsb);
+  $("splitBedWrap").classList.toggle("hidden", !activeScanner);
 
   // Setup context inputs
   if (document.activeElement !== $("ctxBox")) $("ctxBox").value = sess.box_name || "";
@@ -943,6 +963,7 @@ function initApp() {
   $("navTabEdit").onclick = () => switchTab("edit");
   $("navTabHistory").onclick = () => switchTab("history");
   $("btnGoToSetup").onclick = () => switchTab("setup");
+  $("btnEditEmptyScan").onclick = runAirScan;
 
   // Guide Modal & Virtual Tour
   $("btnHelpGuide").onclick = openContextGuide;

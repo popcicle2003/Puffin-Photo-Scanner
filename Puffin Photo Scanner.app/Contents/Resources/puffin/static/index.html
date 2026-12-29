@@ -77,13 +77,14 @@
               </div>
             </label>
 
-            <div class="inline-controls">
-              <label title="Scan resolution. Locked automatically if your AirScan printer only supports one DPI.">
+            <div class="inline-controls" id="scannerOptionsRow">
+              <label id="dpiWrap" title="Scan resolution">
                 DPI
                 <select id="ctxDpi">
                   <option value="300">300 DPI</option>
                   <option value="600">600 DPI</option>
                 </select>
+                <span id="dpiStaticBadge" class="hidden" style="padding:7px 10px;background:var(--bg);border:1px solid var(--border);border-radius:7px;font-size:13px;color:var(--text);font-weight:600;">300 DPI</span>
               </label>
               <label class="chk-box" id="splitBedWrap" title="Automatically detect and split 2–4 separated photos placed on a flatbed scanner into individual items">
                 <input type="checkbox" id="chkSplitBed" checked /> Split Multi-Photo Bed
@@ -154,8 +155,11 @@
     <main class="tab-view hidden" id="viewEdit">
       <div class="edit-empty hidden" id="editEmptyState">
         <h3>No photos in queue</h3>
-        <p class="muted">Go to <strong>1. Setup / Scan</strong> to scan or drop photos, or open <strong>3. History / Gallery</strong> to re-edit a saved photo.</p>
-        <button class="btn btn-primary" id="btnGoToSetup">Go to Setup / Scan</button>
+        <p class="muted">Go to <strong>1. Setup / Scan</strong> to adjust box/scanner settings, or scan your next batch right here.</p>
+        <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:12px;">
+          <button class="btn btn-secondary" id="btnGoToSetup">⚙️ Go Back to Setup</button>
+          <button class="btn btn-primary" id="btnEditEmptyScan">📷 Scan Next Photos</button>
+        </div>
       </div>
 
       <div class="pro-editor" id="proEditor">
