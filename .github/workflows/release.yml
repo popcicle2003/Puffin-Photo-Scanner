@@ -1,33 +1,54 @@
-name: Build & Release macOS App
+name: Build, Test & Release (macOS, Windows, Linux)
 
 on:
   push:
+    branches:
+      - main
     tags:
       - 'v*'
   workflow_dispatch:
 
 jobs:
+  test-cross-platform:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install Linux WebView deps (for pywebview import)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-gi python3-gi-cairo gir1.2-gtk-3.0 gir1.2-webkit2-4.1 || true
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r "Puffin Photo Scanner.app/Contents/Resources/requirements.txt"
+      - name: Run Puffin pipeline & API tests
+        run: python tests/test_pipeline.py
+
   build-macos:
+    needs: test-cross-platform
+    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
     permissions:
       contents: write
-
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python 3.11
-        uses: actions/setup-python@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-
       - name: Install dependencies & PyInstaller
         run: |
           python -m pip install --upgrade pip
           pip install -r "Puffin Photo Scanner.app/Contents/Resources/requirements.txt"
           pip install pyinstaller
-
-      - name: Build standalone Puffin Photo Scanner.app
+      - name: Build Puffin Photo Scanner.app
         run: |
           RES="Puffin Photo Scanner.app/Contents/Resources"
           pyinstaller \
@@ -41,6 +62,7 @@ jobs:
             --add-data "$RES/puffin/static:puffin/static" \
             --add-data "$RES/puffin/z300_driver:puffin/z300_driver" \
             --collect-all "libusb_package" \
+            --collect-all "zeroconf" \
             --hidden-import "usb.core" \
             --hidden-import "uvicorn.logging" \
             --hidden-import "uvicorn.loops" \
@@ -51,22 +73,125 @@ jobs:
             --hidden-import "uvicorn.lifespan" \
             --hidden-import "uvicorn.lifespan.on" \
             "$RES/run.py"
-
-      - name: Package into DMG
+      - name: Package DMG
         run: |
           mkdir -p dmg_stage
           cp -R "dist/Puffin Photo Scanner.app" dmg_stage/
           ln -s /Applications dmg_stage/Applications
           hdiutil create -volname "Puffin Photo Scanner" -srcfolder dmg_stage -ov -format UDZO "Puffin-Photo-Scanner-macOS.dmg"
-
-      - name: Upload DMG to GitHub Release
+      - name: Upload to Release
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
           files: Puffin-Photo-Scanner-macOS.dmg
-
-      - name: Upload DMG Workflow Artifact (for manual runs)
+      - name: Upload Artifact
         uses: actions/upload-artifact@v4
         with:
           name: Puffin-Photo-Scanner-macOS
           path: Puffin-Photo-Scanner-macOS.dmg
+
+  build-windows:
+    needs: test-cross-platform
+    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install dependencies & PyInstaller
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r "Puffin Photo Scanner.app/Contents/Resources/requirements.txt"
+          pip install pyinstaller
+      - name: Build Windows App
+        shell: pwsh
+        run: |
+          $RES = "Puffin Photo Scanner.app/Contents/Resources"
+          pyinstaller `
+            --noconfirm `
+            --windowed `
+            --name "Puffin Photo Scanner" `
+            --icon "$RES/puffin.ico" `
+            --paths "$RES" `
+            --paths "$RES/puffin/z300_driver" `
+            --add-data "$RES/puffin/static;puffin/static" `
+            --add-data "$RES/puffin/z300_driver;puffin/z300_driver" `
+            --collect-all "libusb_package" `
+            --collect-all "zeroconf" `
+            --hidden-import "usb.core" `
+            --hidden-import "uvicorn.logging" `
+            --hidden-import "uvicorn.loops" `
+            --hidden-import "uvicorn.loops.auto" `
+            --hidden-import "uvicorn.protocols" `
+            --hidden-import "uvicorn.protocols.http" `
+            --hidden-import "uvicorn.protocols.http.auto" `
+            --hidden-import "uvicorn.lifespan" `
+            --hidden-import "uvicorn.lifespan.on" `
+            "$RES/run.py"
+          Compress-Archive -Path "dist/Puffin Photo Scanner" -DestinationPath "Puffin-Photo-Scanner-Windows.zip" -Force
+      - name: Upload to Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: Puffin-Photo-Scanner-Windows.zip
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Puffin-Photo-Scanner-Windows
+          path: Puffin-Photo-Scanner-Windows.zip
+
+  build-linux:
+    needs: test-cross-platform
+    if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install Linux deps & PyInstaller
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y python3-gi python3-gi-cairo gir1.2-gtk-3.0 gir1.2-webkit2-4.1 || true
+          python -m pip install --upgrade pip
+          pip install -r "Puffin Photo Scanner.app/Contents/Resources/requirements.txt"
+          pip install pyinstaller
+      - name: Build Linux App
+        run: |
+          RES="Puffin Photo Scanner.app/Contents/Resources"
+          pyinstaller \
+            --noconfirm \
+            --windowed \
+            --name "puffin-photo-scanner" \
+            --paths "$RES" \
+            --paths "$RES/puffin/z300_driver" \
+            --add-data "$RES/puffin/static:puffin/static" \
+            --add-data "$RES/puffin/z300_driver:puffin/z300_driver" \
+            --collect-all "libusb_package" \
+            --collect-all "zeroconf" \
+            --hidden-import "usb.core" \
+            --hidden-import "uvicorn.logging" \
+            --hidden-import "uvicorn.loops" \
+            --hidden-import "uvicorn.loops.auto" \
+            --hidden-import "uvicorn.protocols" \
+            --hidden-import "uvicorn.protocols.http" \
+            --hidden-import "uvicorn.protocols.http.auto" \
+            --hidden-import "uvicorn.lifespan" \
+            --hidden-import "uvicorn.lifespan.on" \
+            "$RES/run.py"
+          tar -czf "Puffin-Photo-Scanner-Linux.tar.gz" -C dist "puffin-photo-scanner"
+      - name: Upload to Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: Puffin-Photo-Scanner-Linux.tar.gz
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Puffin-Photo-Scanner-Linux
+          path: Puffin-Photo-Scanner-Linux.tar.gz

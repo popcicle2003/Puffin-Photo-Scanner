@@ -166,33 +166,49 @@ class ScanQueue:
 
 
 def detect_plustek_z300() -> dict:
-    """Probe macOS USB bus via ioreg (Apple Silicon & Intel) for Plustek ePhoto Z300."""
+    """Cross-platform USB detection for Plustek ePhoto Z300 (0x07b3:0x143d)."""
+    import sys
+
     try:
-        res = subprocess.run(
-            ["ioreg", "-rc", "IOUSBHostDevice", "-l"],
-            capture_output=True,
-            text=True,
-            timeout=3,
-        )
-        out = res.stdout or ""
-        lower = out.lower()
-        found = (
-            ("plustek" in lower)
-            or ("photo scanner(m21)" in lower)
-            or ('"idvendor" = 1971' in lower)
-            or ("0x07b3" in lower)
-        )
-        return {
-            "connected": found,
-            "model": "Plustek ePhoto Z300" if found else None,
-            "mode": "USB Connected (Plustek Z300)" if found else "Hot-Folder / AirScan",
-        }
+        import libusb_package
+        if libusb_package.find(idVendor=0x07B3, idProduct=0x143D) is not None:
+            return {
+                "connected": True,
+                "model": "Plustek ePhoto Z300",
+                "mode": "USB Connected (Plustek Z300)",
+            }
     except Exception:
-        return {
-            "connected": False,
-            "model": None,
-            "mode": "Hot-Folder / AirScan",
-        }
+        pass
+
+    if sys.platform == "darwin":
+        try:
+            res = subprocess.run(
+                ["ioreg", "-rc", "IOUSBHostDevice", "-l"],
+                capture_output=True,
+                text=True,
+                timeout=3,
+            )
+            lower = (res.stdout or "").lower()
+            found = (
+                ("plustek" in lower)
+                or ("photo scanner(m21)" in lower)
+                or ('"idvendor" = 1971' in lower)
+                or ("0x07b3" in lower)
+            )
+            if found:
+                return {
+                    "connected": True,
+                    "model": "Plustek ePhoto Z300",
+                    "mode": "USB Connected (Plustek Z300)",
+                }
+        except Exception:
+            pass
+
+    return {
+        "connected": False,
+        "model": None,
+        "mode": "Hot-Folder / AirScan",
+    }
 
 
 def generate_simulated_scan(variant: int = 0) -> Path:

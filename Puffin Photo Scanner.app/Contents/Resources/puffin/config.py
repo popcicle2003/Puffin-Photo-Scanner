@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import os
+import sys
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Optional
@@ -12,15 +14,22 @@ DEFAULT_HOT_FOLDER = Path.home() / "Pictures" / "Puffin Inbox"
 
 
 def get_app_support_dir() -> Path:
-    """Return persistent user data dir outside the .app bundle so updates never wipe settings."""
-    mac_dir = Path.home() / "Library" / "Application Support" / "Puffin Photo Scanner"
+    """Return persistent user data dir outside the app bundle (macOS, Windows, Linux)."""
+    if sys.platform == "darwin":
+        target = Path.home() / "Library" / "Application Support" / "Puffin Photo Scanner"
+    elif sys.platform == "win32":
+        base = Path(os.environ.get("LOCALAPPDATA") or (Path.home() / "AppData" / "Local"))
+        target = base / "Puffin Photo Scanner"
+    else:
+        base = Path(os.environ.get("XDG_DATA_HOME") or (Path.home() / ".local" / "share"))
+        target = base / "puffin-photo-scanner"
+
     try:
-        mac_dir.mkdir(parents=True, exist_ok=True)
-        # Verify writable (e.g. outside sandbox)
-        probe = mac_dir / ".write_test"
+        target.mkdir(parents=True, exist_ok=True)
+        probe = target / ".write_test"
         probe.touch()
         probe.unlink(missing_ok=True)
-        return mac_dir
+        return target
     except Exception:
         fallback = Path(__file__).resolve().parent.parent / ".puffin_data"
         fallback.mkdir(parents=True, exist_ok=True)

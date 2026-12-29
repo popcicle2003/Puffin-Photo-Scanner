@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import socket
+import sys
 import threading
 import time
 
@@ -34,6 +35,8 @@ def _start_server(port: int) -> None:
 
 
 def _set_macos_app_name(name: str = "Puffin Photo Scanner") -> None:
+    if sys.platform != "darwin":
+        return
     try:
         import Foundation
         info = Foundation.NSBundle.mainBundle().infoDictionary()

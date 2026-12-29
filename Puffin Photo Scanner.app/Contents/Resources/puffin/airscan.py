@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import re
+import socket
 import subprocess
+import sys
 import time
 import uuid
 import xml.etree.ElementTree as ET
@@ -13,6 +15,62 @@ from typing import Dict, List, Optional
 from urllib.parse import urljoin
 
 import httpx
+
+
+def _discover_via_zeroconf(timeout: float = 2.0) -> List[Dict]:
+    """Cross-platform mDNS discovery for AirScan (_uscan._tcp / _uscans._tcp) via zeroconf."""
+    try:
+        from zeroconf import ServiceBrowser, ServiceStateChange, Zeroconf
+    except ImportError:
+        return []
+
+    discovered: List[Dict] = []
+    seen: set[str] = set()
+    zc = Zeroconf()
+
+    def _on_change(zeroconf, service_type: str, name: str, state_change) -> None:
+        if state_change is not ServiceStateChange.Added:
+            return
+        info = zeroconf.get_service_info(service_type, name, timeout=1200)
+        if not info or not info.port:
+            return
+        host = info.server.rstrip(".") if info.server else None
+        if not host and info.addresses:
+            host = socket.inet_ntoa(info.addresses[0])
+        if not host:
+            return
+        props = {
+            (k.decode("utf-8", errors="ignore") if isinstance(k, bytes) else str(k)): (
+                v.decode("utf-8", errors="ignore") if isinstance(v, bytes) else str(v)
+            )
+            for k, v in (info.properties or {}).items()
+            if v is not None
+        }
+        rs = props.get("rs", "eSCL").strip("/") or "eSCL"
+        scheme = "https" if "_uscans._tcp" in service_type else "http"
+        base_url = f"{scheme}://{host}:{info.port}/{rs}"
+        if base_url in seen:
+            return
+        seen.add(base_url)
+        friendly = name.split("._uscan")[0].strip()
+        discovered.append(
+            {
+                "name": friendly,
+                "host": host,
+                "port": info.port,
+                "scheme": scheme,
+                "base_url": base_url,
+            }
+        )
+
+    try:
+        b1 = ServiceBrowser(zc, "_uscan._tcp.local.", handlers=[_on_change])
+        b2 = ServiceBrowser(zc, "_uscans._tcp.local.", handlers=[_on_change])
+        time.sleep(timeout)
+        del b1, b2
+    finally:
+        zc.close()
+    return discovered
 
 
 def _run_dnssd_browse(regtype: str, timeout: float = 1.6) -> List[str]:
@@ -121,31 +179,39 @@ async def fetch_capabilities(base_url: str) -> dict:
 
 
 async def discover_escl_scanners() -> List[Dict]:
-    """Discover all AirScan (eSCL) scanners on the local network."""
+    """Discover all AirScan (eSCL) scanners on the local network (Windows, macOS, Linux)."""
     found: List[Dict] = []
     seen_urls: set[str] = set()
 
-    for regtype in ("_uscan._tcp", "_uscans._tcp"):
-        names = await asyncio.to_thread(_run_dnssd_browse, regtype)
-        for name in names:
-            info = await asyncio.to_thread(_resolve_dnssd, name, regtype)
-            if not info or info["base_url"] in seen_urls:
-                continue
-            seen_urls.add(info["base_url"])
-            try:
-                caps = await fetch_capabilities(info["base_url"])
-                info["model"] = caps["model"]
-                info["max_width"] = caps["max_width"]
-                info["max_height"] = caps["max_height"]
-                info["icon_url"] = caps.get("icon_url", "")
-                info["resolutions"] = caps.get("resolutions", [300])
-            except Exception:
-                info["model"] = info["name"]
-                info["max_width"] = 2550
-                info["max_height"] = 3508
-                info["icon_url"] = ""
-                info["resolutions"] = [300]
-            found.append(info)
+    candidates = await asyncio.to_thread(_discover_via_zeroconf, 2.0)
+
+    # Fallback to macOS native dns-sd if zeroconf found nothing
+    if not candidates and sys.platform == "darwin":
+        for regtype in ("_uscan._tcp", "_uscans._tcp"):
+            names = await asyncio.to_thread(_run_dnssd_browse, regtype)
+            for name in names:
+                info = await asyncio.to_thread(_resolve_dnssd, name, regtype)
+                if info:
+                    candidates.append(info)
+
+    for info in candidates:
+        if info["base_url"] in seen_urls:
+            continue
+        seen_urls.add(info["base_url"])
+        try:
+            caps = await fetch_capabilities(info["base_url"])
+            info["model"] = caps["model"]
+            info["max_width"] = caps["max_width"]
+            info["max_height"] = caps["max_height"]
+            info["icon_url"] = caps.get("icon_url", "")
+            info["resolutions"] = caps.get("resolutions", [300])
+        except Exception:
+            info["model"] = info["name"]
+            info["max_width"] = 2550
+            info["max_height"] = 3508
+            info["icon_url"] = ""
+            info["resolutions"] = [300]
+        found.append(info)
 
     return found
 

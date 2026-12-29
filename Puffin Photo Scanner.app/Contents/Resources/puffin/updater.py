@@ -57,6 +57,14 @@ def _run_git(args: list[str]) -> subprocess.CompletedProcess:
     )
 
 
+def _asset_suffix_for_platform() -> str:
+    if sys.platform == "darwin":
+        return ".dmg"
+    if sys.platform == "win32":
+        return "Windows.zip"
+    return "Linux.tar.gz"
+
+
 def _check_github_release() -> dict:
     try:
         resp = httpx.get(
@@ -76,19 +84,21 @@ def _check_github_release() -> dict:
         data = resp.json()
         latest_tag = str(data.get("tag_name", "")).strip()
         assets = data.get("assets", [])
-        dmg_url = next(
-            (a.get("browser_download_url") for a in assets if str(a.get("name", "")).endswith(".dmg")),
+        want_suffix = _asset_suffix_for_platform()
+        asset_url = next(
+            (a.get("browser_download_url") for a in assets if str(a.get("name", "")).endswith(want_suffix)),
             None,
         )
         is_newer = bool(latest_tag) and (_parse_ver(latest_tag) > _parse_ver(__version__))
         return {
             "configured": True,
             "mode": "release",
-            "update_available": is_newer and bool(dmg_url),
+            "update_available": is_newer and bool(asset_url),
             "latest_version": latest_tag,
-            "dmg_url": dmg_url,
+            "dmg_url": asset_url,
+            "asset_url": asset_url,
             "message": f"{latest_tag} is available! (Current: v{__version__})"
-            if (is_newer and dmg_url)
+            if (is_newer and asset_url)
             else f"You are on the latest version (v{__version__}).",
         }
     except Exception as exc:
@@ -144,14 +154,36 @@ def apply_update() -> dict:
         return {"ok": True, "message": "Updated to latest version! Restarting Puffin..."}
 
     info = _check_github_release()
-    dmg_url = info.get("dmg_url")
-    if not info.get("update_available") or not dmg_url:
+    asset_url = info.get("asset_url") or info.get("dmg_url")
+    if not info.get("update_available") or not asset_url:
         return {"ok": False, "message": info.get("message", "No update available.")}
+
+    if sys.platform == "win32" and getattr(sys, "frozen", False):
+        # Windows PyInstaller onedir zip auto-update
+        install_dir = Path(sys.executable).resolve().parent
+        tmp_dir = Path(tempfile.mkdtemp(prefix="puffin_update_"))
+        zip_path = tmp_dir / "Puffin-Update.zip"
+        try:
+            with httpx.stream("GET", asset_url, follow_redirects=True, timeout=120.0) as r:
+                r.raise_for_status()
+                with open(zip_path, "wb") as f:
+                    for chunk in r.iter_bytes():
+                        f.write(chunk)
+            ps = (
+                f'Start-Sleep -Seconds 2; '
+                f'Expand-Archive -Path "{zip_path}" -DestinationPath "{install_dir.parent}" -Force; '
+                f'Remove-Item -Recurse -Force "{tmp_dir}"; '
+                f'Start-Process "{install_dir / "Puffin Photo Scanner.exe"}"'
+            )
+            subprocess.Popen(["powershell", "-NoProfile", "-Command", ps])
+            return {"ok": True, "message": f"Installing {info.get('latest_version', 'update')} and restarting..."}
+        except Exception as exc:
+            return {"ok": False, "message": f"Update failed: {exc}"}
 
     if app_bundle is None:
         return {
             "ok": False,
-            "message": "Not running inside a standalone .app bundle — download the latest DMG from GitHub Releases.",
+            "message": f"Download the latest release from GitHub: https://github.com/{GITHUB_REPO}/releases",
         }
 
     tmp_dir = Path(tempfile.mkdtemp(prefix="puffin_update_"))
@@ -160,7 +192,7 @@ def apply_update() -> dict:
     mount_dir.mkdir(parents=True, exist_ok=True)
 
     try:
-        with httpx.stream("GET", dmg_url, follow_redirects=True, timeout=120.0) as r:
+        with httpx.stream("GET", asset_url, follow_redirects=True, timeout=120.0) as r:
             r.raise_for_status()
             with open(dmg_path, "wb") as f:
                 for chunk in r.iter_bytes():
