@@ -105,7 +105,7 @@ function updateDpiOptions() {
   if (supported.length <= 1) {
     dpiSel.classList.add("hidden");
     badge.classList.remove("hidden");
-    badge.textContent = `${supported[0]} DPI`;
+    badge.textContent = `${supported[0]} DPI (fixed)`;
     wrap.title = `${scanner?.model || "This scanner"} only supports ${supported[0]} DPI over AirScan`;
   } else {
     dpiSel.classList.remove("hidden");
