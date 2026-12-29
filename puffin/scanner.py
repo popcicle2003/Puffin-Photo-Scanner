@@ -35,6 +35,8 @@ class QueueItem:
     keywords: str = ""
     params: EditParams = field(default_factory=EditParams)
     restored_path: Optional[str] = None
+    dhash: str = ""
+    duplicate_of: Optional[dict] = None
     source_kind: str = "hot_folder"  # hot_folder | upload | simulator | usb | history
     replacing_live_path: Optional[str] = None
     existing_neg_path: Optional[str] = None
@@ -85,6 +87,7 @@ class ScanQueue:
                 auto_deskew=defaults.auto_deskew,
                 auto_rotate=defaults.auto_rotate,
                 auto_color=defaults.auto_color,
+                auto_redeye=defaults.auto_redeye,
                 rotation_deg=0,
                 crop_margin_px=defaults.crop_margin_px,
                 dpi=defaults.dpi,

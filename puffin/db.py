@@ -39,10 +39,15 @@ def init_db() -> None:
                 location TEXT DEFAULT '',
                 keywords TEXT DEFAULT '',
                 description TEXT DEFAULT '',
+                dhash TEXT DEFAULT '',
                 params_json TEXT NOT NULL
             )
             """
         )
+        # Safely migrate existing DBs without dhash column
+        cols = [r["name"] for r in conn.execute("PRAGMA table_info(scans)").fetchall()]
+        if "dhash" not in cols:
+            conn.execute("ALTER TABLE scans ADD COLUMN dhash TEXT DEFAULT ''")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_scans_saved_at ON scans(saved_at DESC)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_scans_box ON scans(box_name)")
 
@@ -58,6 +63,7 @@ def upsert_scan(
     keywords: str,
     description: str,
     params: EditParams,
+    dhash: str = "",
 ) -> Dict:
     init_db()
     scan_id = uuid.uuid4().hex[:10]
@@ -76,14 +82,14 @@ def upsert_scan(
                     saved_at = ?, neg_path = ?, filename = ?,
                     box_name = ?, divider_name = ?, date_taken = ?,
                     fuzzy_date = ?, location = ?, keywords = ?,
-                    description = ?, params_json = ?
+                    description = ?, dhash = ?, params_json = ?
                 WHERE id = ?
                 """,
                 (
                     now, str(neg_path), live_path.name,
                     box_name, divider_name, date_taken,
                     fuzzy_date, location, keywords,
-                    description, params_json, scan_id,
+                    description, dhash, params_json, scan_id,
                 ),
             )
         else:
@@ -92,16 +98,31 @@ def upsert_scan(
                 INSERT INTO scans (
                     id, saved_at, live_path, neg_path, filename,
                     box_name, divider_name, date_taken, fuzzy_date,
-                    location, keywords, description, params_json
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    location, keywords, description, dhash, params_json
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     scan_id, now, str(live_path), str(neg_path), live_path.name,
                     box_name, divider_name, date_taken, fuzzy_date,
-                    location, keywords, description, params_json,
+                    location, keywords, description, dhash, params_json,
                 ),
             )
     return get_scan(scan_id) or {}
+
+
+def find_similar_scan(dhash: str, max_distance: int = 6) -> Optional[Dict]:
+    """Check if a perceptually similar photo already exists in puffin.db."""
+    if not dhash:
+        return None
+    from puffin.processor import dhash_distance
+
+    init_db()
+    with _connect() as conn:
+        rows = conn.execute("SELECT id, filename, box_name, live_path, dhash FROM scans WHERE dhash != ''").fetchall()
+    for r in rows:
+        if dhash_distance(dhash, r["dhash"]) <= max_distance and Path(r["live_path"]).exists():
+            return dict(r)
+    return None
 
 
 def _row_to_dict(row: sqlite3.Row) -> Dict:

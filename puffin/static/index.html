@@ -92,6 +92,9 @@
               <label class="chk-box hidden" id="stickyAutoFeedWrap" title="Z300 Auto-Feed: automatically scan as soon as a photo is inserted into the feed slot">
                 <input type="checkbox" id="stickyAutoFeed" /> Auto-Feed (Z300)
               </label>
+              <label class="chk-box hidden" id="stickyAutoSaveWrap" title="Beta: automatically process and save Auto-Feed scans straight to disk without manual review">
+                <input type="checkbox" id="stickyAutoSave" /> Auto-Save (Beta)
+              </label>
             </div>
 
             <div class="card-actions">
@@ -135,6 +138,7 @@
               <label class="chk" title="Automatically straighten slightly tilted sheet-fed or flatbed scans"><input type="checkbox" id="stickyDeskew" /> Auto-Deskew</label>
               <label class="chk" title="Automatically rotate sideways/upside-down photos upright using face &amp; sky detection"><input type="checkbox" id="stickyRotate" /> Auto-Rotate</label>
               <label class="chk" title="Fast local fade recovery &amp; white-balance correction for vintage prints"><input type="checkbox" id="stickyColor" /> Auto-Color</label>
+              <label class="chk" title="On-device automatic red-eye removal for flash photos"><input type="checkbox" id="stickyRedeye" /> Red-Eye Fix</label>
               <label class="chk" title="Automatically identify landmarks &amp; suggest captions using Gemini Flash (~$0.0002/photo)"><input type="checkbox" id="stickyDescribe" /> Auto-ID (Gemini)</label>
             </div>
 
@@ -177,6 +181,7 @@
               <label class="chk-pill" title="Toggle automatic tilt straightening"><input type="checkbox" id="itemDeskew" /> Deskew</label>
               <label class="chk-pill" title="Toggle automatic upright orientation"><input type="checkbox" id="itemRotate" /> Auto-Rotate</label>
               <label class="chk-pill" title="Toggle local fade &amp; color-cast correction (Shortcut: E)"><input type="checkbox" id="itemColor" /> Color Fix (E)</label>
+              <label class="chk-pill" title="Toggle on-device red-eye reduction"><input type="checkbox" id="itemRedeye" /> Red-Eye</label>
             </div>
             <div class="tool-group">
               <button class="btn btn-secondary btn-sm" id="btnToggleManualEdit" title="Open manual crop, straighten, exposure, contrast, warmth &amp; saturation controls">🎛 Manual Edit</button>
@@ -284,6 +289,10 @@
             <textarea id="itemDesc" rows="3" placeholder="Who is in the photo, location, event..."></textarea>
           </label>
 
+          <div class="date-check-box hidden" id="duplicateBox">
+            <div class="date-check-msg" id="duplicateMsg"></div>
+          </div>
+
           <div class="date-check-box hidden" id="dateCheckBox">
             <div class="date-check-msg" id="dateCheckMsg"></div>
             <button class="btn btn-warning btn-sm" id="btnApplySuggestedDate">Use Suggested Date</button>
@@ -316,6 +325,7 @@
           <option value="">All Boxes</option>
         </select>
         <span class="muted" id="historyTotalLabel">0 photos</span>
+        <button class="btn btn-primary btn-sm" id="btnExportBox" title="Download the selected Box (or all Scanned Photos) as a shareable .zip file">📦 Export Box (.zip)</button>
         <button class="btn btn-secondary btn-sm" id="btnHistoryOpenFolder" title="Open Scanned Photos folder in Finder">📂 Open Photos Folder</button>
       </div>
       <div class="gallery-grid" id="galleryGrid"></div>

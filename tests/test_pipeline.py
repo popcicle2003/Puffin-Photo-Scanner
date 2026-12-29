@@ -13,6 +13,8 @@ from fastapi.testclient import TestClient
 from puffin.processor import (
     EditParams,
     check_date_consistency,
+    compute_dhash,
+    dhash_distance,
     parse_natural_date,
     process_image,
     split_flatbed_scan,
@@ -115,6 +117,15 @@ def test_api_flow() -> None:
     r_hist = client.get("/api/history")
     assert r_hist.status_code == 200
     assert "history" in r_hist.json()
+
+    # Duplicate hash + Red-Eye test
+    from PIL import Image
+    h1 = compute_dhash(Image.new("RGB", (64, 64), (100, 140, 180)))
+    h2 = compute_dhash(Image.new("RGB", (64, 64), (100, 140, 180)))
+    assert dhash_distance(h1, h2) == 0
+
+    r_redeye = client.post(f"/api/queue/{item_id}/params", json={"auto_redeye": True})
+    assert r_redeye.status_code == 200 and r_redeye.json()["item"]["params"]["auto_redeye"] is True
 
     r_manual = client.post(
         f"/api/queue/{item_id}/params",

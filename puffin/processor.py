@@ -20,6 +20,7 @@ class EditParams:
     auto_deskew: bool = True
     auto_rotate: bool = True
     auto_color: bool = True
+    auto_redeye: bool = False
     rotation_deg: int = 0  # 0, 90, 180, 270 clockwise
     crop_margin_px: int = 6
     dpi: int = 300
@@ -316,6 +317,107 @@ def _auto_orient_90(bgr: np.ndarray) -> np.ndarray:
     return bgr
 
 
+def _remove_red_eye(bgr: np.ndarray) -> np.ndarray:
+    """On-device red-eye reduction using localized pupil-redness & circularity filtering."""
+    h, w = bgr.shape[:2]
+    if h < 60 or w < 60:
+        return bgr
+
+    out = bgr.copy()
+    # Search inside eye-candidate regions if CoreImage gives face/eye coords on macOS,
+    # otherwise scan upper 75% of image with strict circular pupil constraints.
+    candidate_boxes: List[Tuple[int, int, int, int]] = []
+    try:
+        import Foundation
+        import Quartz
+
+        scale = min(1.0, 900.0 / max(h, w))
+        small = cv2.resize(bgr, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_AREA)
+        ok, buf = cv2.imencode(".jpg", small)
+        if ok:
+            ns_data = Foundation.NSData.dataWithBytes_length_(buf.tobytes(), len(buf))
+            ci_img = Quartz.CIImage.imageWithData_(ns_data)
+            det = Quartz.CIDetector.detectorOfType_context_options_(
+                Quartz.CIDetectorTypeFace, None, {Quartz.CIDetectorAccuracy: Quartz.CIDetectorAccuracyHigh}
+            )
+            sh = small.shape[0]
+            for f in (det.featuresInImage_(ci_img) or []):
+                for has_pt, pt_fn in (
+                    (f.hasLeftEyePosition(), f.leftEyePosition),
+                    (f.hasRightEyePosition(), f.rightEyePosition),
+                ):
+                    if has_pt:
+                        pt = pt_fn()
+                        cx = int(pt.x / scale)
+                        cy = int((sh - pt.y) / scale)
+                        rad = max(16, int(min(h, w) * 0.045))
+                        candidate_boxes.append((max(0, cx - rad), max(0, cy - rad), min(w, cx + rad), min(h, cy + rad)))
+    except Exception:
+        pass
+
+    if not candidate_boxes:
+        candidate_boxes = [(0, 0, w, int(h * 0.8))]
+
+    min_dim = min(h, w)
+    min_area = max(6.0, (min_dim * 0.004) ** 2)
+    max_area = max(80.0, (min_dim * 0.032) ** 2)
+
+    for (x1, y1, x2, y2) in candidate_boxes:
+        roi = out[y1:y2, x1:x2]
+        if roi.size == 0:
+            continue
+        b_ch, g_ch, r_ch = cv2.split(roi.astype(np.float32))
+        # Red-eye signature: strong red dominance over green & blue
+        red_mask = (
+            (r_ch > 75.0)
+            & (r_ch > 1.75 * np.maximum(g_ch, 1.0))
+            & (r_ch > 1.75 * np.maximum(b_ch, 1.0))
+        ).astype(np.uint8) * 255
+
+        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
+        red_mask = cv2.morphologyEx(red_mask, cv2.MORPH_CLOSE, kernel)
+        contours, _ = cv2.findContours(red_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+
+        fix_mask = np.zeros(roi.shape[:2], dtype=np.float32)
+        for c in contours:
+            area = cv2.contourArea(c)
+            if area < min_area or area > max_area:
+                continue
+            perim = cv2.arcLength(c, True)
+            if perim <= 0:
+                continue
+            circularity = 4.0 * np.pi * area / (perim * perim)
+            if circularity < 0.55:
+                continue
+            cv2.drawContours(fix_mask, [c], -1, 1.0, -1)
+
+        if np.any(fix_mask > 0):
+            fix_mask = cv2.GaussianBlur(fix_mask, (5, 5), 0)
+            mean_gb = 0.45 * (g_ch + b_ch) * 0.5
+            new_r = r_ch * (1.0 - fix_mask) + mean_gb * fix_mask
+            roi[:, :, 2] = np.clip(new_r, 0, 255).astype(np.uint8)
+
+    return out
+
+
+def compute_dhash(pil_img: Image.Image, hash_size: int = 8) -> str:
+    """Compute a 64-bit perceptual difference hash (dHash) as a 16-char hex string."""
+    gray = pil_img.convert("L").resize((hash_size + 1, hash_size), Image.Resampling.LANCZOS)
+    arr = np.asarray(gray, dtype=np.int16)
+    diff = arr[:, 1:] > arr[:, :-1]
+    bits = 0
+    for val in diff.flatten():
+        bits = (bits << 1) | int(bool(val))
+    return f"{bits:016x}"
+
+
+def dhash_distance(h1: str, h2: str) -> int:
+    """Hamming distance between two 16-char hex dHashes."""
+    if not h1 or not h2 or len(h1) != len(h2):
+        return 64
+    return bin(int(h1, 16) ^ int(h2, 16)).count("1")
+
+
 def _apply_manual_adjustments(bgr: np.ndarray, params: EditParams) -> np.ndarray:
     """Apply non-destructive manual straighten, crop_rect, exposure, contrast, warmth, saturation."""
     working = bgr
@@ -380,6 +482,9 @@ def process_image(source_path: Path, params: EditParams) -> Image.Image:
 
     if params.auto_color:
         bgr = _auto_color_restore(bgr)
+
+    if params.auto_redeye:
+        bgr = _remove_red_eye(bgr)
 
     bgr = _apply_manual_adjustments(bgr, params)
 

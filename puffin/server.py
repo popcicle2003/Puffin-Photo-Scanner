@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import io
 import os
 import signal
 import subprocess
 import sys
 import time
+import zipfile
 from dataclasses import asdict
 from pathlib import Path
 from typing import List, Optional
@@ -20,11 +22,12 @@ from pydantic import BaseModel
 from puffin import __version__
 from puffin.airscan import discover_escl_scanners, scan_escl_platen
 from puffin.config import AppConfig, load_config, save_config
-from puffin.db import get_scan, init_db, query_scans, sync_existing_library, upsert_scan
+from puffin.db import find_similar_scan, get_scan, init_db, query_scans, sync_existing_library, upsert_scan
 from puffin.gemini_restore import describe_photo_with_gemini, restore_photo_with_gemini
 from puffin.processor import (
     EditParams,
     check_date_consistency,
+    compute_dhash,
     parse_natural_date,
     process_image,
     render_jpeg_bytes,
@@ -82,8 +85,10 @@ class ConfigUpdate(BaseModel):
     auto_deskew: Optional[bool] = None
     auto_rotate: Optional[bool] = None
     auto_color: Optional[bool] = None
+    auto_redeye: Optional[bool] = None
     auto_describe: Optional[bool] = None
     auto_feed_usb: Optional[bool] = None
+    auto_save_usb: Optional[bool] = None
     dpi: Optional[int] = None
     mom_mode: Optional[bool] = None
     box_name: Optional[str] = None
@@ -99,6 +104,7 @@ class ItemUpdate(BaseModel):
     auto_deskew: Optional[bool] = None
     auto_rotate: Optional[bool] = None
     auto_color: Optional[bool] = None
+    auto_redeye: Optional[bool] = None
     rotation_deg: Optional[int] = None
     box_name: Optional[str] = None
     divider_name: Optional[str] = None
@@ -193,7 +199,38 @@ async def _usb_auto_feed_loop() -> None:
                             source_kind="usb",
                             move_file=True,
                         )
-                        if config.processing.auto_describe and config.gemini_api_key.strip():
+                        if config.processing.auto_save_usb:
+                            # Beta Auto-Save: immediately process & save to disk + history DB
+                            root = Path(config.photo_root_dir)
+                            live_path, neg_path = save_scan_pair(
+                                raw_source=Path(item.source_path),
+                                photo_root=root,
+                                box_name=item.box_name,
+                                divider_name=item.divider_name,
+                                params=item.params,
+                                date_taken=item.date_taken,
+                                description=item.description,
+                                fuzzy_date=item.fuzzy_date,
+                                location=item.location,
+                                keywords=item.keywords,
+                            )
+                            from PIL import Image
+                            dhash_val = compute_dhash(Image.open(live_path))
+                            upsert_scan(
+                                live_path=live_path,
+                                neg_path=neg_path,
+                                box_name=item.box_name,
+                                divider_name=item.divider_name,
+                                date_taken=item.date_taken,
+                                fuzzy_date=item.fuzzy_date,
+                                location=item.location,
+                                keywords=item.keywords,
+                                description=item.description,
+                                params=item.params,
+                                dhash=dhash_val,
+                            )
+                            queue.remove(item.id)
+                        elif config.processing.auto_describe and config.gemini_api_key.strip():
                             asyncio.create_task(_auto_describe_item(item.id))
                         await asyncio.sleep(1.0)
         except Exception:
@@ -217,7 +254,22 @@ async def index() -> FileResponse:
     )
 
 
+def _check_queue_duplicate(item) -> None:
+    if item.replacing_live_path:
+        item.duplicate_of = None
+        return
+    try:
+        if not item.dhash:
+            img = process_image(Path(item.source_path), item.params)
+            item.dhash = compute_dhash(img)
+        item.duplicate_of = find_similar_scan(item.dhash)
+    except Exception:
+        item.duplicate_of = None
+
+
 def _serialize_item(item) -> dict:
+    if not item.dhash and not item.replacing_live_path:
+        _check_queue_duplicate(item)
     return {
         "id": item.id,
         "original_name": item.original_name,
@@ -231,6 +283,7 @@ def _serialize_item(item) -> dict:
         "keywords": item.keywords,
         "params": asdict(item.params),
         "has_restored": bool(item.restored_path and Path(item.restored_path).exists()),
+        "duplicate_of": item.duplicate_of,
         "source_kind": item.source_kind,
         "date_check": check_date_consistency(item.date_taken, item.fuzzy_date, item.description),
     }
@@ -282,10 +335,14 @@ async def update_config(body: ConfigUpdate) -> dict:
         config.processing.auto_rotate = body.auto_rotate
     if body.auto_color is not None:
         config.processing.auto_color = body.auto_color
+    if body.auto_redeye is not None:
+        config.processing.auto_redeye = body.auto_redeye
     if body.auto_describe is not None:
         config.processing.auto_describe = body.auto_describe
     if body.auto_feed_usb is not None:
         config.processing.auto_feed_usb = body.auto_feed_usb
+    if body.auto_save_usb is not None:
+        config.processing.auto_save_usb = body.auto_save_usb
     if body.dpi is not None:
         config.processing.dpi = body.dpi
     if body.mom_mode is not None:
@@ -315,6 +372,7 @@ def _current_defaults() -> EditParams:
         auto_deskew=config.processing.auto_deskew,
         auto_rotate=config.processing.auto_rotate,
         auto_color=config.processing.auto_color,
+        auto_redeye=config.processing.auto_redeye,
         crop_margin_px=config.processing.crop_margin_px,
         dpi=config.processing.dpi,
     )
@@ -533,6 +591,8 @@ async def update_item_params(item_id: str, body: ItemUpdate) -> dict:
         item.params.auto_rotate = body.auto_rotate
     if body.auto_color is not None:
         item.params.auto_color = body.auto_color
+    if body.auto_redeye is not None:
+        item.params.auto_redeye = body.auto_redeye
     if body.rotation_deg is not None:
         item.params.rotation_deg = body.rotation_deg % 360
     if body.box_name is not None:
@@ -678,6 +738,8 @@ async def accept_item(item_id: str) -> dict:
             restored_override_path=restored,
         )
 
+    from PIL import Image
+    dhash_val = compute_dhash(Image.open(live_path))
     upsert_scan(
         live_path=live_path,
         neg_path=neg_path,
@@ -689,6 +751,7 @@ async def accept_item(item_id: str) -> dict:
         keywords=item.keywords,
         description=item.description,
         params=item.params,
+        dhash=dhash_val,
     )
     queue.remove(item_id)
     return {
@@ -773,6 +836,33 @@ async def restore_discarded_item(item_id: str) -> dict:
 @app.get("/api/updates/check")
 async def api_check_updates() -> dict:
     return check_for_updates()
+
+
+@app.get("/api/export-box")
+async def export_box_zip(box: str = "") -> Response:
+    """Bundle Scanned Photos (or a specific Box) into a downloadable .zip archive."""
+    root = Path(config.photo_root_dir) / "Scanned Photos"
+    if box.strip():
+        target = root / sanitize_segment(box, "Default Box")
+        zip_name = f"{sanitize_segment(box, 'Puffin_Box')}.zip"
+    else:
+        target = root
+        zip_name = "Puffin_Scanned_Photos.zip"
+
+    if not target.exists():
+        raise HTTPException(status_code=404, detail="Selected box folder does not exist yet.")
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for file_path in sorted(target.rglob("*")):
+            if file_path.is_file() and not file_path.name.startswith("."):
+                zf.write(file_path, arcname=str(file_path.relative_to(root)))
+
+    return Response(
+        content=buf.getvalue(),
+        media_type="application/zip",
+        headers={"Content-Disposition": f'attachment; filename="{zip_name}"'},
+    )
 
 
 @app.post("/api/open-folder")

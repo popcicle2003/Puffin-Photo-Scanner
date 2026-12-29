@@ -153,6 +153,7 @@ function render() {
   $("btnAirScan").classList.toggle("hidden", !(activeScanner || isUsb));
   $("btnEditEmptyScan").classList.toggle("hidden", !(activeScanner || isUsb));
   $("stickyAutoFeedWrap").classList.toggle("hidden", !isUsb);
+  $("stickyAutoSaveWrap").classList.toggle("hidden", !isUsb);
   $("editAutoFeedWrap").classList.toggle("hidden", !isUsb);
   $("splitBedWrap").classList.toggle("hidden", !activeScanner);
 
@@ -171,8 +172,10 @@ function render() {
   $("stickyDeskew").checked = !!proc.auto_deskew;
   $("stickyRotate").checked = !!proc.auto_rotate;
   $("stickyColor").checked = !!proc.auto_color;
+  $("stickyRedeye").checked = !!proc.auto_redeye;
   $("stickyDescribe").checked = !!proc.auto_describe;
   $("stickyAutoFeed").checked = !!proc.auto_feed_usb;
+  $("stickyAutoSave").checked = !!proc.auto_save_usb;
   $("editAutoFeed").checked = !!proc.auto_feed_usb;
 
   $("boxSuggestions").innerHTML = (d.boxes || []).map((b) => `<option value="${b}">`).join("");
@@ -197,6 +200,7 @@ function render() {
     $("itemDeskew").checked = !!item.params.auto_deskew;
     $("itemRotate").checked = !!item.params.auto_rotate;
     $("itemColor").checked = !!item.params.auto_color;
+    $("itemRedeye").checked = !!item.params.auto_redeye;
 
     // Manual drawer sliders
     $("manualDrawer").classList.toggle("hidden", !state.manualOpen);
@@ -224,6 +228,12 @@ function render() {
     const datePart = item.date_taken || "undated";
     $("livePathPreview").textContent = `Scanned Photos/${box}/${div}${datePart}_...jpg`;
     $("negPathPreview").textContent = `Negatives/${box}/${div}${datePart}_..._raw.png`;
+
+    const dup = item.duplicate_of;
+    $("duplicateBox").classList.toggle("hidden", !dup);
+    if (dup) {
+      $("duplicateMsg").textContent = `Possible duplicate of "${dup.filename}" (${dup.box_name || "Saved History"})`;
+    }
 
     const dc = item.date_check || {};
     const showDc = dc.status === "mismatch" || dc.status === "suggestion";
@@ -1052,6 +1062,11 @@ function initApp() {
   };
   $("btnHistoryOpenFolder").onclick = () =>
     api("/api/open-folder", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ target: "scanned" }) });
+  $("btnExportBox").onclick = () => {
+    const box = $("historyBoxFilter").value || "";
+    window.location.href = `/api/export-box?box=${encodeURIComponent(box)}`;
+    showToast(box ? `Exporting "${box}.zip"...` : "Exporting all Scanned Photos (.zip)...");
+  };
 
   $("btnApplyContext").onclick = async () => {
     state.data = await api("/api/queue/apply-context", { method: "POST" });
@@ -1072,8 +1087,21 @@ function initApp() {
   $("stickyDeskew").onchange = (e) => saveConfigPatch({ auto_deskew: e.target.checked });
   $("stickyRotate").onchange = (e) => saveConfigPatch({ auto_rotate: e.target.checked });
   $("stickyColor").onchange = (e) => saveConfigPatch({ auto_color: e.target.checked });
+  $("stickyRedeye").onchange = (e) => saveConfigPatch({ auto_redeye: e.target.checked });
   $("stickyDescribe").onchange = (e) => saveConfigPatch({ auto_describe: e.target.checked });
   $("stickyAutoFeed").onchange = (e) => saveConfigPatch({ auto_feed_usb: e.target.checked });
+  $("stickyAutoSave").onchange = (e) => {
+    if (e.target.checked) {
+      const ok = window.confirm(
+        "Auto-Save is in Beta.\n\nPhotos will be automatically cropped, rotated, color-corrected, and saved straight to disk without manual review. Some photos may be missed or have crop/rotation errors and may need to be checked or rescanned.\n\nEnable Auto-Save?"
+      );
+      if (!ok) {
+        e.target.checked = false;
+        return;
+      }
+    }
+    saveConfigPatch({ auto_save_usb: e.target.checked });
+  };
   $("editAutoFeed").onchange = (e) => saveConfigPatch({ auto_feed_usb: e.target.checked });
 
   // Scanners & uploads
@@ -1119,6 +1147,7 @@ function initApp() {
   $("itemDeskew").onchange = (e) => updateCurrentItem({ auto_deskew: e.target.checked });
   $("itemRotate").onchange = (e) => updateCurrentItem({ auto_rotate: e.target.checked });
   $("itemColor").onchange = (e) => updateCurrentItem({ auto_color: e.target.checked });
+  $("itemRedeye").onchange = (e) => updateCurrentItem({ auto_redeye: e.target.checked });
 
   // Manual Edit Drawer & Photoshop Crop Box
   $("btnUndo").onclick = performUndo;
