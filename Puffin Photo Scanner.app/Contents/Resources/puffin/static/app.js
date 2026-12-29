@@ -132,6 +132,9 @@ function render() {
       ? `USB Z300 connected (${$("ctxDpi").value} DPI). Insert a photo into the feed slot and click Scan Photo.`
       : "Drop photos onto this window, or click Choose Files to begin.";
   $("btnAirScan").classList.toggle("hidden", !(activeScanner || isUsb));
+  $("stickyAutoFeedWrap").classList.toggle("hidden", !isUsb);
+  $("editAutoFeedWrap").classList.toggle("hidden", !isUsb);
+  $("splitBedWrap").classList.toggle("hidden", !!isUsb);
 
   // Setup context inputs
   if (document.activeElement !== $("ctxBox")) $("ctxBox").value = sess.box_name || "";
