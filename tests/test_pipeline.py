@@ -45,8 +45,8 @@ def test_processor_and_storage() -> None:
             )
             assert live_path.exists()
             assert neg_path.exists()
-            assert "Scanned Photos/1990 - Box 1/07 - July" in str(live_path)
-            assert "Negatives/1990 - Box 1/07 - July" in str(neg_path)
+            assert "Scanned Photos/1990 - Box 1/07 - July" in live_path.as_posix()
+            assert "Negatives/1990 - Box 1/07 - July" in neg_path.as_posix()
 
             exif_data = piexif.load(str(live_path))
             assert exif_data["Exif"][piexif.ExifIFD.DateTimeOriginal] == b"1990:07:01 12:00:00"
