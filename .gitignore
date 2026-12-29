@@ -8,4 +8,5 @@ puffin_config.json
 dist/
 build/
 *.spec
+Puffin Photo Scanner.app/
 .DS_Store
